@@ -1,0 +1,58 @@
+{
+  "schema_version": "pato.script.v1",
+  "script_id": "theatre_clockwork_duck",
+  "title": "The Clockwork Pond Overture",
+  "description": "Synthetic short theatre scene demonstrating synchronized speech, voice parameters, gestures, sound cues, waits, and a curtain bow.",
+  "steps": [
+    {
+      "type": "sound",
+      "sound": "drumroll",
+      "duration_ms": 600
+    },
+    {
+      "type": "speak",
+      "role": "announcer",
+      "text": "Welcome to the pond theatre! Please take your seats.",
+      "gesture": "wave",
+      "expression": "excited",
+      "voice": { "pitch": 0.95, "rate": 0.96, "lang": "en-US" },
+      "duration_ms": 2200
+    },
+    {
+      "type": "wait",
+      "duration_ms": 400
+    },
+    {
+      "type": "speak",
+      "role": "pato",
+      "text": "Quack! Did you hear the chimes across the water?",
+      "gesture": "curious_tilt",
+      "expression": "curious",
+      "sound": "chime",
+      "voice": { "pitch": 1.22, "rate": 1.06, "lang": "en-US" },
+      "duration_ms": 2200
+    },
+    {
+      "type": "gesture",
+      "gesture": "flap",
+      "expression": "excited",
+      "duration_ms": 1100
+    },
+    {
+      "type": "visual",
+      "media": "stage_spotlight.png",
+      "optional": true,
+      "duration_ms": 600
+    },
+    {
+      "type": "speak",
+      "role": "pato",
+      "text": "Thank you for watching our little curtain call! Quack quack!",
+      "gesture": "bow",
+      "expression": "happy",
+      "sound": "sparkle",
+      "voice": { "pitch": 1.18, "rate": 1.0, "lang": "en-US" },
+      "duration_ms": 2200
+    }
+  ]
+}

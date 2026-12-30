@@ -80,7 +80,22 @@
 
     <section id="panel-perform" class="panel" role="tabpanel" hidden>
       <h2>Performer</h2>
-      <p class="hint">Timed, validated script playback (speech, gestures, sound, waits, cues) arrives in P2.1.</p>
+      <div class="field-group">
+        <label for="perf-script-select">Synthetic or saved script</label>
+        <select id="perf-script-select"></select>
+      </div>
+      <div class="control-row">
+        <button id="perf-play-btn" type="button" class="btn-primary">Play</button>
+        <button id="perf-pause-btn" type="button" class="btn-secondary">Pause</button>
+        <button id="perf-resume-btn" type="button" class="btn-secondary">Resume</button>
+        <button id="perf-replay-btn" type="button" class="btn-small">Replay</button>
+        <button id="perf-preview-btn" type="button" class="btn-small">Preview</button>
+      </div>
+      <div class="status-line">
+        <span>Performance status:</span>
+        <strong id="perf-status">idle</strong>
+      </div>
+      <pre id="perf-preview-box" class="preview-box" hidden></pre>
     </section>
 
     <section id="panel-story" class="panel" role="tabpanel" hidden>

@@ -19,11 +19,14 @@ from .adapters import TargetAdapter, build_adapter
 from .arbitration import ArbitrationError, ArbitrationManager
 from .auth import AuthManager, ClientIdentity
 from .events import EventBus, format_sse
+from .performer import PerformerEngine
 from .storage import PrivateStore, default_repo_root, utc_now_iso
 
 MAX_REQUEST_BODY_BYTES = 512 * 1024  # 512 KiB
 _MISSION_RE = re.compile(r"^/api/missions/([A-Za-z0-9_.-]+)$")
 _MISSION_CANCEL_RE = re.compile(r"^/api/missions/([A-Za-z0-9_.-]+)/cancel$")
+_PERF_SCRIPT_RE = re.compile(r"^/api/performer/scripts/([A-Za-z0-9_.-]+)$")
+_PERF_ACTION_RE = re.compile(r"^/api/performer/missions/([A-Za-z0-9_.-]+)/(pause|resume|cue|cancel)$")
 
 
 class PatoApp:
@@ -44,6 +47,7 @@ class PatoApp:
         self.adapter: TargetAdapter = build_adapter(target)
         self.event_bus = EventBus()
         self.arbitration = ArbitrationManager(self.store, self.event_bus, self.adapter)
+        self.performer = PerformerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
         self.web_dir = (web_dir or (default_repo_root() / "web")).resolve()
         self.embed_origins = embed_origins or self._read_embed_origins()
         self.allow_local_ui_bootstrap = allow_local_ui_bootstrap and os.environ.get("PATO_REQUIRE_EXPLICIT_TOKEN") != "1"
@@ -268,6 +272,26 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"events": events, "stop_epoch": self.app.arbitration.stop_epoch})
             return
 
+        if path == "/api/performer/scripts":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            self._send_json(HTTPStatus.OK, {"scripts": self.app.performer.list_scripts()})
+            return
+
+        ps_match = _PERF_SCRIPT_RE.match(path)
+        if ps_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            try:
+                script = self.app.performer.get_script(ps_match.group(1))
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"script": script})
+            return
+
         if path == "/api/events":
             identity = self._authenticate(allow_query=True, query=query)
             if not identity:
@@ -341,6 +365,100 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(exc.status_code, exc.to_dict())
                 return
             self._send_json(HTTPStatus.OK, {"mission": mission})
+            return
+
+        if path == "/api/performer/validate" or path == "/api/performer/preview":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            try:
+                body = self._read_json_body()
+                script_obj = body.get("script") if isinstance(body.get("script"), dict) else body
+                res = self.app.performer.preview(script_obj)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/performer/scripts":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            try:
+                body = self._read_json_body()
+                script_obj = body.get("script") if isinstance(body.get("script"), dict) else body
+                saved = self.app.performer.save_script(script_obj)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.CREATED, {"script": saved})
+            return
+
+        if path == "/api/performer/play":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            try:
+                body = self._read_json_body()
+                mission = self.app.performer.play(
+                    script=body.get("script"),
+                    script_id=body.get("script_id"),
+                    client_id=identity.client_id,
+                    session_id=body.get("session_id"),
+                    expected_epoch=body.get("expected_epoch"),
+                    speed_scale=float(body.get("speed_scale", 1.0)),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.ACCEPTED, {"mission": mission})
+            return
+
+        if path == "/api/performer/replay":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            try:
+                body = self._read_json_body()
+                mission = self.app.performer.replay(
+                    script_id=body.get("script_id"),
+                    client_id=identity.client_id,
+                    session_id=body.get("session_id"),
+                    speed_scale=float(body.get("speed_scale", 1.0)),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.ACCEPTED, {"mission": mission})
+            return
+
+        pa_match = _PERF_ACTION_RE.match(path)
+        if pa_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            mid, action = pa_match.group(1), pa_match.group(2)
+            try:
+                body = self._read_json_body()
+                if action == "pause":
+                    out = {"mission": self.app.performer.pause(mid, client_id=identity.client_id, is_admin=identity.is_admin)}
+                elif action == "resume":
+                    out = {"mission": self.app.performer.resume(mid, client_id=identity.client_id, is_admin=identity.is_admin)}
+                elif action == "cue":
+                    out = self.app.performer.submit_cue(mid, client_id=identity.client_id, is_admin=identity.is_admin, value=str(body.get("value") or "ok"))
+                else:
+                    out = {"mission": self.app.arbitration.cancel_mission(mid, client_id=identity.client_id, is_admin=identity.is_admin)}
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, out)
             return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "message": f"Unknown API endpoint: {path}"})

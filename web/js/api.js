@@ -138,11 +138,15 @@ export class PatoAPI {
       "system.stopped",
       "mission.started",
       "mission.progress",
+      "mission.paused",
+      "mission.resumed",
       "mission.completed",
       "mission.cancelled",
       "mission.stopped",
       "mission.failed",
       "mission.timed_out",
+      "performer.step.skipped",
+      "performer.warning",
     ].forEach((type) => es.addEventListener(type, handle));
 
     es.onerror = () => {

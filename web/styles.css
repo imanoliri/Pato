@@ -451,6 +451,18 @@ textarea {
   word-break: break-word;
 }
 
+.preview-box {
+  margin: 0;
+  padding: 10px;
+  background: #f4efe3;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.78rem;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
 /* Duck animations */
 .duck-root {
   transform-origin: 100px 140px;

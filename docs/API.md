@@ -58,3 +58,16 @@ AI-independent immediate stop. Always succeeds (`200`), increments `stop_epoch`,
 ### `GET /api/events` (SSE) and `GET /api/events/recent`
 - Streams `connection.ready` followed by real-time events isolated to the caller's visibility (`public` events plus caller-owned `session` events).
 - Optional `Last-Event-ID` emits bounded diagnostic history marked `replayed: true, command_replay: false`. It **never** re-executes commands or motion.
+
+
+## Performer (`pato.script.v1`, P2.1)
+
+Supported step types: `speak`, `gesture`, `sound`, `wait`, `cue`, `move` (capability-gated on `locomotion`), `visual` (capability-gated on `external_visuals`). Unsafe or unknown steps are rejected before start (`400 invalid_script`). Missing required capabilities fail pre-start (`422 capability_unsupported`); `optional: true` steps skip cleanly with explicit `performer.step.skipped` events.
+
+- `GET /api/performer/scripts` — list built-in synthetic and private saved scripts
+- `GET /api/performer/scripts/{script_id}` — fetch full script document
+- `POST /api/performer/validate` & `POST /api/performer/preview` — dry-run validation, duration estimate, capability/missing-media warnings
+- `POST /api/performer/scripts` — validate and save script into `$PATO_DATA_DIR/scripts/`
+- `POST /api/performer/play` — start autonomous timed playback (`202 Accepted`; `409 busy` on lock conflict)
+- `POST /api/performer/replay` — replay script with a new `mission_id` and current `stop_epoch`
+- `POST /api/performer/missions/{id}/pause|resume|cue|cancel` — control active performance

@@ -10,6 +10,7 @@ const SHELL_ASSETS = [
   "/js/api.js",
   "/js/duck.js",
   "/js/speech.js",
+  "/js/panels.js",
   "/js/app.js",
 ];
 
