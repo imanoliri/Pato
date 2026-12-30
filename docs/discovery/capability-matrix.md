@@ -1,0 +1,63 @@
+# Microduck & Pato Capability Matrix
+
+**Ticket:** [#16](https://github.com/imanoliri/Pato/issues/16) (Parent: [#4](https://github.com/imanoliri/Pato/issues/4)) | **Roadmap:** [#2](https://github.com/imanoliri/Pato/issues/2)  
+**Companion Docs:** [Upstream Audit](upstream-audit.md) · [Simulator Probe](simulator-probe.md) *(in #17)* · [Navigation Feasibility](navigation-feasibility.md) *(in #18)*  
+**Last Updated:** 2026-12-30
+
+> **Evidence Separation Rule:** `virtual` (browser/local service), `simulated` (MuJoCo physics), and `physical` (Microduck hardware) evidence are tracked strictly separately. Nothing verified in virtual or simulated targets establishes physical hardware readiness.
+
+## 1. Environment-Separated Capability Matrix
+
+| Capability | Virtual Pato (`virtual`) | Physics Simulator (`simulated`) | Physical Microduck (`physical`) | Reuse / Build Decision |
+| --- | --- | --- | --- | --- |
+| **Speech / arbitrary TTS** | ✅ Verified (browser `SpeechSynthesis` after gesture) | ⚠️ **Mock only** (`duck-body` has no audio device) | ❌ **Blocked upstream** ([microduck#215](https://github.com/pollen-robotics/microduck/issues/215): IPC has no audio buffer/stream method) | Keep browser/host speaker fallback; wait for upstream two-way audio before promising robot-voice TTS. |
+| **Mic capture (robot → brain)** | ✅ Verified (explicit browser mic, off by default) | ❌ Unavailable (`duck-body` has no mic) | ⚠️ **Unmerged upstream** (`mediad-mic-track` branch ~300 commits behind `main`, no PR) | Keep explicit client/browser mic; re-evaluate once upstream stabilizes `/run/robotd/mic.sock` or WebRTC Opus. |
+| **Short sound effects (`quack` / cues)** | ✅ Verified (Web Audio API) | ⚠️ **Mock only** (logged event, no acoustic output) | 🟡 Supported via `robot.sound` (`8` fixed `SoundTag` values; **unverified on hardware**) | Map Pato semantic cues to `SoundTag` enum on hardware; label mock cues explicitly in sim. |
+| **Head / neck / mouth gestures & expressions** | ✅ Verified (SVG Duck animation) | 🟡 `duck-body` exposes 15 joint targets (`PROTOCOL = 1`); probe in `#17` | 🟡 Supported via `robot.head` / `robot.look` / `robot.mouth` (**unverified on hardware**) | Reuse `robot.head` (with `alpha` rate control) & `robot.look` IK directly; never bypass `robotd` safety. |
+| **Timed scripts (Performer P2)** | ✅ Verified (`pato.script.v1`) | 🟡 Body gestures/waits runnable; audio cues mock-only | 🟡 Depends on `robot.head` / `robot.do` / `robot.sound` | Reuse Pato Performer engine; capability-gate `move` and `external_visuals` pre-start. |
+| **Branching stories (Storyteller P3)** | ✅ Verified (*Whispering Lantern Dragon*) | 🟡 Motion cues possible; speech mock-only | ⚠️ Blocked for onboard arbitrary TTS (`#215`); playable with host/phone voice | Keep voice-output decoupled from motion target so stories work with phone audio + duck body. |
+| **Conversation routing (P4)** | ✅ Verified (explicit mic + pluggable providers) | 🟡 State/isolation verified in Track A; no sim mic/speaker | ⚠️ Blocked for onboard duplex audio (`#215`) | Keep Pato session isolation and stale-reply rejection; external audio bridge optional later. |
+| **Guided activities (Playground P5)** | ✅ Verified (*Sunbeam Treasure Hunt*, *Cloud Spotter*) | 🟡 Same as Storyteller (mock audio) | ⚠️ Same TTS limit (`#215`) | Reuse Pato Playground engine unchanged. |
+| **Biped locomotion & balance** | ❌ Unavailable (explicitly gated) | 🟡 `duck-body` exposes joint physics; full `velstand` walk requires `robotd --sim` (Rust 1.89+ + ONNX Runtime) | 🟡 Supported via `robot.move` + `velstand.onnx` (**unverified on hardware**) | **Preserve native `robotd` + `velstand`.** Never reimplement balance or servo loops in Pato. |
+| **8×8 ToF depth sensor** | ❌ Unavailable | 🟡 Raycasted 8×8 VL53L5CX in `duck-body` (`op: "tof"`; probe in `#17`) | 🟡 Native `tofd` (`/run/tofd/tof.sock`; **unverified on hardware**) | Reuse `tofd` directly; consume summarized depth/obstacle status. |
+| **Head camera stream** | ❌ Unavailable | 🟡 Optional offscreen RGB→UYVY in `duck-body` (`--cameras`, 12 ms/frame; omitted in lightweight probe) | 🟡 Native `mediad` H.264 WebRTC / `/run/mediad/media.sock` (**unverified**) | Reuse `mediad`; keep camera opt-in for performance. |
+| **Battery / thermal telemetry** | ❌ Unavailable | ⚠️ **Mock constants** (`7.4 V`, `32.0 °C` in `body_server.py`) | 🟡 Native `robot.health` + `robot.state` (**unverified**) | Mark sim battery `mocked: true`; read real `robot.health` on hardware. |
+| **Markerless mapping & relocalization** | ❌ Unavailable | 🟡 Available via `mapd`/`maploc` or `quack-nav` twin (see `#18`) | 🟡 Native `mapd` (no planner; **unverified on hardware**) | Reuse native `mapd`/`maploc` first; see `#18` for gap-only comparison vs `quack-nav` / `Navette`. |
+| **Named destinations & path planning** | ❌ Unavailable | ❌ Missing in native `mapd`; present in community `quack-nav` (twin only) | ❌ **Not in stock `mapd`** | Track upstream `Navette`/`mapd`; evaluate `quack-nav` only for demonstrated gap (see `#18`). |
+| **AI-independent safe stop** | ✅ Verified (`POST /api/stop` + monotonic `stop_epoch`) | 🟡 `torque: false` limp-stop on `duck-body` (`#17`); `robot.stop` stand-still on `robotd --sim` | 🟡 Native `robot.stop` (stand still), deadman, `robot.relax` (**unverified**) | Keep Pato `stop_epoch` + native `robotd` deadman; never allow AI to block stop. |
+| **Multi-client arbitration** | ✅ Verified (`409 busy` single-output lock) | ✅ Same Pato `ArbitrationManager` above adapter | 🟡 `robotd` has bus lock only, no mission lock | **Keep Pato `ArbitrationManager`** as mission-level arbiter above `robotd`. |
+
+**Legend:** ✅ Verified in this environment · 🟡 Upstream-supported / partially wired (not yet physically verified) · ⚠️ Mocked, partial, or unmerged upstream · ❌ Unavailable / blocked.
+
+---
+
+## 2. Licensing & Redistribution Constraints
+
+1. **Apache-2.0 compatibility:** `pollen-robotics/microduck`, `Navette`, `microduck_yocto`, `microduck-gst-plugins`, and `andreagenovese/quacknav` are all `Apache-2.0`. Pato's own project license selection remains pending owner review (`README.md`).
+2. **Strict `CC-BY-NC-SA-4.0` mesh exclusion:** `pollen-robotics/microduck_rl` dual-licenses its `src/mjlab_microduck/robot/*/assets/*.stl` 3D meshes under `CC-BY-NC-SA-4.0`. Pato **must never commit or vendor those `.stl` files**; simulator setup fetches `microduck_rl` externally into `$PATO_SIM_CACHE` outside Git.
+3. **Unlicensed repos excluded from code reuse:** `pollen-robotics/microduck-companion` has no license file; reference metadata/links only.
+4. **No firmware/policy redistribution:** Pato talks over documented IPC/TCP seams and does not ship Microduck binaries, `.onnx` policy weights, or `robotd.toml` overrides.
+
+---
+
+## 3. Open Unknowns (Do Not Guess)
+
+- Upstream [#215](https://github.com/pollen-robotics/microduck/issues/215) timeline and final contract for mic input + arbitrary brain→robot audio playback.
+- Physical odometry drift per metre, carpet/rug traction, and slip rates on a real unit (`mapping-design.md` §1 marks real drift unmeasured).
+- Physical behavior on 1.5 cm vs 3 cm vertical door thresholds (simulation training caps steps at 1.5 cm; see `#18`).
+- Whether upstream `Navette` (`daemon-dev-navette-proto`) supersedes or merges with `mapd` before hardware delivery.
+- Exact `quack-nav` upgrade effort from `daemon-v0.21.1` to `daemon-v0.25.1` (`API_VERSION = 79`).
+- Onboard RK3566 RAM/CPU headroom when running Pato alongside `robotd` + `mediad` + `mapd` (alternatively host Pato off-board on a local home server).
+
+---
+
+## 4. Supervised Physical Hardware Test Plan
+
+Execute **only** when a physical Microduck arrives, with a spotter present and **zero firmware modifications**:
+
+1. **Pre-flight & Safe Stop Gate:** Verify stock firmware version (`robotctl version`), `robotctl health` (≥45 Hz loop, battery >30%), physical power switch access, and confirm `robot.stop` / gamepad override halts motion immediately.
+2. **Read-Only Telemetry & Capabilities:** Connect Pato physical adapter in read-only mode; verify `robot.state`, `robot.health`, `tofd`, and `map.status` without commanding motors; confirm unsupported audio capabilities (`#215`) report honestly.
+3. **Head Gestures & Voice Bank:** Verify bounded `robot.head` (low `alpha` then tuned `alpha`), `robot.look`, `robot.mouth`, and all 8 `SoundTag` values; record measured latency and tracking error.
+4. **Arbitration & Stale Replay:** Trigger competing client command (`409 busy`), kill client mid-move (verify deadman stops within configured window), reconnect, and confirm **zero** queued command replay.
+5. **Fall & Pickup Safety:** Supervised controlled pickup (verify `pickup_detector` pauses policy cleanly) and gentle low-height tip onto soft mat (verify `limp_fall` + standup without Pato interfering).
+6. **Navigation & Thresholds:** Follow the dedicated supervised checklist in [Navigation Feasibility](navigation-feasibility.md) (`#18`) for flat floor, carpets, brief-bump vs full-carry relocalization, and 1.5 cm vs 3 cm thresholds.
