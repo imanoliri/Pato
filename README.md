@@ -1,65 +1,51 @@
 # Pato
 
-Open-source autonomy, behaviours and navigation for Microduck.
+Pato is a standalone local service for expressive duck performances, interactive stories and Microduck robotics. The first demo will let you open an installable web app on a phone, hear a virtual duck speak, see it gesture and stop it immediately.
 
-**Project status: planning.** No working implementation or hardware validation yet.
+**Planning stage.** The capabilities below are targets. No working release or physical validation is claimed.
 
-Pato knows how to do things. A higher-level client decides what to do, when and why.
-
-## Architecture
+## How it fits together
 
 ```mermaid
 flowchart TD
-  A[External AI agent or application] <-->|Commands, events, telemetry| B[Pato API]
-  B --> C[Mission execution and behaviours]
-  C --> D[Mapping, localization and navigation]
-  C --> E[Perception and recovery]
-  D --> F[Microduck driver]
-  E --> F
-  F <-->|Wi-Fi| G[Microduck onboard control and sensors]
+    UI["Installable PWA"] --> API["Pato API and events"]
+    Client["Optional external client"] --> API
+    API --> Engine["Mission and behaviour execution"]
+    Engine --> Data["Private local storage"]
+    Engine --> Virtual["Virtual duck in browser"]
+    Engine --> Sim["Physics simulator"]
+    Engine --> Robot["Microduck onboard services"]
 ```
 
-Pato runs as a standalone service on a local computer. It must not require LifeOS, an LLM or cloud access. LifeOS is an optional client. Microduck retains onboard balance, motor control and safety-critical functions.
+The service must work without LifeOS, cloud access or a language model. An external client can supply goals, stories and conversation through the same authenticated API. A host app can embed or launch the PWA. Pato validates inputs, runs scripts, reports progress and handles cancellation.
 
-## Initial scope
+| Target | What it can demonstrate |
+| --- | --- |
+| Virtual Pato | Browser animation, local audio, interactive story flow and preview |
+| Physics simulator | Supported movement, sensors and navigation in a simulated environment |
+| Physical Microduck | Supervised evidence of actual sound, motion, stability and recovery |
 
-- Existing Wi-Fi remote-control and telemetry interfaces; avoid firmware changes.
-- Persistent maps and markerless localization, including relocalization after repositioning.
-- Named destinations, route planning, obstacle avoidance and verified arrival.
-- Reusable behaviours, mission progress, cancellation and recovery.
-- Optional standalone map and manual-control interface.
-- Simulator-first development using upstream Microduck software.
-- Local watchdog, safe stop on stale commands or disconnect, supervised hardware validation.
-
-## Proposed API
-
-```python
-pato.go_to("kitchen")
-pato.status()
-pato.camera()
-pato.stop()
-# Future behaviours
-pato.follow_person()
-pato.dance()
-pato.explore()
-pato.return_home()
-```
-
-These are design proposals, not implemented methods.
+Each target advertises its capabilities. Label mocks and unavailable features explicitly. A browser demo does not establish hardware support.
 
 ## Roadmap
 
-1. Survey upstream Microduck and community navigation stacks (including ROS 2/Nav2 and Quack-nav); verify capabilities and licenses.
-2. Connect simulator and implement the smallest viable driver/API.
-3. Reuse existing map-based navigation and demonstrate relocalization and named destinations without physical markers.
-4. Add mission events, safety and recovery tests.
-5. Provide reproducible standalone demo and optional external-client integration.
-6. Validate on physical hardware and document limitations.
+The [use-case catalogue](https://github.com/imanoliri/Pato/issues/2) tracks priorities, dependencies and evidence. Each epic includes its API, PWA controls, tests and documentation.
 
-Prefer reuse and upstream contributions over reinventing robotics algorithms.
+| Epic | Demonstration | Start when |
+| --- | --- | --- |
+| [P0 · Discovery](https://github.com/imanoliri/Pato/issues/4) | Published upstream evidence and simulator probe | Now |
+| [P1 · Virtual Pato](https://github.com/imanoliri/Pato/issues/3) | Speak, gesture and stop in the phone PWA | Now |
+| [P2 · Performer](https://github.com/imanoliri/Pato/issues/5) | Replay a timed scene without a connected client | P1 works |
+| [P3 · Storyteller](https://github.com/imanoliri/Pato/issues/7) | Choose either ending of a dragon story | P2 works |
+| [P4 · Conversation](https://github.com/imanoliri/Pato/issues/6) | Speak and hear a reply from an optional provider | P2 works |
+| [P5 · Playground](https://github.com/imanoliri/Pato/issues/9) | Play a guided treasure hunt | P3 works, voice optional |
+| [P6 · Explorer](https://github.com/imanoliri/Pato/issues/1) | Reach a named destination and verify arrival | Investigate now, implement after P0 and the P1 API |
+| [P7 · Autonomous companion](https://github.com/imanoliri/Pato/issues/8) | Handle low power, return and recover safely | P6 and verified telemetry |
 
-## Upstream
+The first integrated story uses a timed performance and a choice between two paths. A person can cue the choice from the phone. Robotics discovery runs in parallel, so hardware availability does not delay the story.
 
-- [Microduck](https://github.com/pollen-robotics/microduck)
+## Safety and privacy
 
-License selection is pending dependency and upstream license review. No private maps, credentials, recordings or personal configuration belong in this repository.
+- Keep manual stop independent of AI. Preserve onboard balance, motor control and watchdogs. Stop motion on stale commands, disconnect or unsafe localization. Never replay queued movement after reconnect.
+- Store maps, scripts, media, missions, credentials and configuration outside the Git checkout in private persistent volumes. Use private backups and synthetic examples.
+- Prefer markerless navigation and verified [upstream Microduck](https://github.com/pollen-robotics/microduck) services. Check interfaces and licenses before adoption. Project license selection is pending review.
