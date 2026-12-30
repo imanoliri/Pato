@@ -114,3 +114,15 @@ Reusable `invitation -> clue -> offline_action -> hint -> finish / quiet_abandon
 - `POST /api/playground/sessions/{session_id}/hint` — play next optional hint without advancing round
 - `POST /api/playground/sessions/{session_id}/advance` — idempotent advance (`idempotency_key` / `action_seq` prevents rapid-tap skips)
 - `POST /api/playground/sessions/{session_id}/pause|resume|abandon` — pause, resume, or quiet abandonment
+
+## Physics Simulator Adapter (`P0.2`)
+
+Start Pato against an external upstream Microduck MuJoCo `duck-body` server (`PROTOCOL = 1`):
+
+```bash
+python3 -m pato serve --target simulator --sim-endpoint 127.0.0.1:7801
+```
+
+`PATO_SIM_ENDPOINT` may be used instead of `--sim-endpoint`. When neither is set, `--target simulator` remains an explicit `unavailable` stub.
+
+- `GET /api/simulator/telemetry` (authenticated) — returns live `sim_time`, `trunk_z`, `imu`, 15 `joints`, summarized 8×8 VL53L5CX `tof` stats (`valid_zones`, `no_target_zones`, `min_distance_m`, `max_distance_m`), and `slow_sensors` marked `mocked: true`. Returns `503 simulator_unavailable` when no simulator endpoint is active.

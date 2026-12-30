@@ -19,6 +19,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         port=args.port,
         data_dir=args.data_dir,
         target=args.target,
+        sim_endpoint=args.sim_endpoint,
     )
     host, port = server.server_address[:2]
     print(f"Pato service listening on http://{host}:{port} (target={args.target})", flush=True)
@@ -76,6 +77,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--data-dir", default=None)
     serve.add_argument("--target", default="virtual", choices=("virtual", "simulator", "physical"))
+    serve.add_argument(
+        "--sim-endpoint",
+        default=None,
+        help="TCP host:port for upstream Microduck MuJoCo duck-body server (or PATO_SIM_ENDPOINT)",
+    )
     serve.set_defaults(func=_cmd_serve)
 
     backup = sub.add_parser("backup", help="Create a verified tar.gz backup of PATO_DATA_DIR")

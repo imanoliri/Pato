@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from abc import ABC, abstractmethod
 from typing import Any
@@ -130,14 +131,20 @@ class _UnavailableStubAdapter(TargetAdapter):
         return {"stopped": True, "mode": "unavailable", "note": self._reason}
 
 
-def build_adapter(target: str) -> TargetAdapter:
+def build_adapter(target: str, *, sim_endpoint: str | None = None) -> TargetAdapter:
     normalized = (target or "virtual").strip().lower()
     if normalized == "virtual":
         return VirtualAdapter()
     if normalized == "simulator":
+        endpoint = (sim_endpoint or os.environ.get("PATO_SIM_ENDPOINT", "")).strip()
+        if endpoint:
+            from .sim_adapter import MicroduckSimAdapter, parse_sim_endpoint
+
+            host, port = parse_sim_endpoint(endpoint)
+            return MicroduckSimAdapter(host, port)
         return _UnavailableStubAdapter(
             "simulator",
-            "Physics simulator adapter is not yet enabled; see P0 discovery (#4).",
+            "Physics simulator adapter is not yet enabled; pass --sim-endpoint host:port or see P0 discovery (#4).",
         )
     if normalized == "physical":
         return _UnavailableStubAdapter(

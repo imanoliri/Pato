@@ -11,8 +11,8 @@ Pato is a standalone, open-source local service implemented with Python `>=3.12`
 - **Zero Stale Replay on Restart or Reconnect:** On startup, any mission left in `running`/`paused`/`waiting_cue` is reconciled to `interrupted` (`service_restart_no_replay`). Reconnects never replay queued commands.
 - **Target Adapters & Evidence Discipline:**
   - `virtual` — browser animation, Web SpeechSynthesis, Web Audio cues (active default).
-  - `simulator` — physics simulator adapter stub (`unavailable` until wired by discovery track).
-  - `physical` — physical Microduck adapter stub (`unavailable` until wired by discovery track).
+  - `simulator` — optional stdlib-only TCP NDJSON adapter (`pato/sim_adapter.py`) connecting to upstream Microduck MuJoCo `duck-body` (`PROTOCOL = 1`) when `--sim-endpoint` / `PATO_SIM_ENDPOINT` is supplied (explicit `unavailable` stub otherwise). Audio and battery constants remain marked `mocked: true`; full walking requires `robotd --sim`.
+  - `physical` — physical Microduck adapter stub (`unavailable` until hardware arrives).
 
 ## Module Layout
 
@@ -20,7 +20,8 @@ Pato is a standalone, open-source local service implemented with Python `>=3.12`
 | --- | --- |
 | `pato/storage.py` | `$PATO_DATA_DIR` layout outside Git, `0600`/`0700` atomic writes, verified backup/restore |
 | `pato/auth.py` | Constant-time scoped bearer token auth (`tokens.json`) |
-| `pato/adapters.py` | `TargetAdapter` contract, `VirtualAdapter`, unavailable stubs for simulator/physical |
+| `pato/adapters.py` | `TargetAdapter` contract, `VirtualAdapter`, optional `simulator` dispatch, unavailable stubs |
+| `pato/sim_adapter.py` | Stdlib-only TCP NDJSON client & adapter for upstream Microduck MuJoCo `duck-body` (`PROTOCOL = 1`) |
 | `pato/events.py` | Thread-safe SSE `EventBus` with session isolation and non-replaying diagnostics buffer |
 | `pato/arbitration.py` | Single-output lock, `stop_epoch`, boot reconciliation, `hello_pato` mission runner |
 | `pato/server.py` | `ThreadingHTTPServer` HTTP JSON API, SSE stream, static PWA serving |

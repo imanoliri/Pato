@@ -4,7 +4,7 @@ Pato is a standalone local service for expressive duck performances, interactive
 
 **Current status (Track A virtual evidence only):**
 - **Implemented on `virtual` target:** Standalone service & API/SSE (`P1.1`), installable Virtual Pato PWA with embed mode (`P1.2`), Performer timed script engine (`P2.1`), Storyteller with two-branch dragon story & parent cues (`P3.1`), Conversation routing with explicit mic & pluggable providers (`P4.1`), and Playground reusable activities (`P5.1`).
-- **Not yet implemented / unvalidated:** Physics simulator adapter and physical Microduck adapter remain explicit `unavailable` stubs pending P0 discovery (`#4`). No simulated or physical hardware validation is claimed here.
+- **Not yet implemented / unvalidated:** Full `robotd --sim` bipedal locomotion and the physical Microduck adapter remain explicit `unavailable` stubs. A minimal stdlib-only MuJoCo `duck-body` adapter probe (`P0.2`) is verified for joint gestures, raycasted ToF, mock audio separation, and limp safe-stop only — no physical hardware validation is claimed here.
 
 ## Quick start
 
@@ -33,7 +33,7 @@ The service works without LifeOS, cloud access or a language model. An optional 
 | Target | What it can demonstrate |
 | --- | --- |
 | Virtual Pato | Browser animation, local audio, performances, stories, conversation demo & playground (active) |
-| Physics simulator | Supported movement, sensors and navigation in a simulated environment (unavailable stub) |
+| Physics simulator | MuJoCo `duck-body` adapter verified for gestures, ToF, mock audio separation & limp stop (`#17`); full `robotd --sim` walking pending Rust host |
 | Physical Microduck | Supervised evidence of actual sound, motion, stability and recovery (unavailable stub) |
 
 Each target advertises its capabilities. Label mocks and unavailable features explicitly. A browser demo does not establish hardware support.
@@ -44,7 +44,7 @@ The [use-case catalogue](https://github.com/imanoliri/Pato/issues/2) tracks prio
 
 | Epic | Demonstration | Status |
 | --- | --- | --- |
-| [P0 · Discovery](https://github.com/imanoliri/Pato/issues/4) | Published upstream evidence and simulator probe | [Capability matrix](docs/discovery/capability-matrix.md) & [upstream audit](docs/discovery/upstream-audit.md) published (`#16`); simulator probe next |
+| [P0 · Discovery](https://github.com/imanoliri/Pato/issues/4) | Published upstream evidence and simulator probe | [Capability matrix](docs/discovery/capability-matrix.md), [upstream audit](docs/discovery/upstream-audit.md) (`#16`) & [MuJoCo probe](docs/discovery/simulator-probe.md) (`#17`) published |
 | [P1 · Virtual Pato](https://github.com/imanoliri/Pato/issues/3) | Speak, gesture and stop in the phone PWA | Virtual implemented (`#10`, `#11`) |
 | [P2 · Performer](https://github.com/imanoliri/Pato/issues/5) | Replay a timed scene without a connected client | Virtual implemented (`#12`) |
 | [P3 · Storyteller](https://github.com/imanoliri/Pato/issues/7) | Choose either ending of a dragon story | Virtual implemented (`#13`) |
