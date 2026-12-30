@@ -1,5 +1,5 @@
 /* Pato Service Worker — caches app shell only. Never caches or queues commands. */
-const SHELL_CACHE = "pato-shell-v1";
+const SHELL_CACHE = "pato-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/styles.css",
@@ -11,6 +11,7 @@ const SHELL_ASSETS = [
   "/js/duck.js",
   "/js/speech.js",
   "/js/panels.js",
+  "/js/explorer_companion.js",
   "/js/app.js",
 ];
 

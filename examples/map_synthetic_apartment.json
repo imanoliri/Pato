@@ -1,0 +1,109 @@
+{
+  "schema_version": "pato.map.v1",
+  "map_id": "synthetic_apartment",
+  "title": "Synthetic Demo Apartment (Two-Corridor Loop)",
+  "synthetic": true,
+  "description": "Synthetic markerless floorplan for virtual and physics-simulated Explorer verification. Two corridors connect living_room and play_corner so dynamic obstacles trigger A* replanning; >=2 cm vertical thresholds (X) and drop hazards (C) are marked no-go per #18.",
+  "resolution_m": 0.25,
+  "origin": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "legend": {
+    ".": "free floor",
+    "#": "wall or rigid obstacle",
+    "X": "vertical threshold >=2 cm (no-go boundary per #18)",
+    "C": "cliff or stair drop hazard (no-go)"
+  },
+  "rows": [
+    "################",
+    "#......#.......#",
+    "#......#.......#",
+    "#..###.#..##...#",
+    "#..............#",
+    "#..#.......#...#",
+    "#..#..##...#...#",
+    "#..#..##...#...#",
+    "#..........X...#",
+    "#..##...#..X...#",
+    "#.......#..CC..#",
+    "################"
+  ],
+  "destinations": [
+    {
+      "dest_id": "home",
+      "name": "Home Corner",
+      "kind": "home",
+      "x": 0.625,
+      "y": 0.625,
+      "yaw": 0.0,
+      "tolerance_m": 0.25,
+      "note": "Navigation destination only. Physical charging and automatic docking belong to #8 and remain unavailable."
+    },
+    {
+      "dest_id": "living_room",
+      "name": "Living Room Center",
+      "kind": "room",
+      "x": 1.375,
+      "y": 1.125,
+      "yaw": 0.0,
+      "tolerance_m": 0.25,
+      "note": "Open synthetic room connected via upper and lower corridors."
+    },
+    {
+      "dest_id": "play_corner",
+      "name": "Play Corner",
+      "kind": "room",
+      "x": 3.125,
+      "y": 1.125,
+      "yaw": 3.1416,
+      "tolerance_m": 0.25,
+      "note": "East room reachable via north corridor (row 4) or south loop (row 8)."
+    },
+    {
+      "dest_id": "reading_nook",
+      "name": "Reading Nook",
+      "kind": "waypoint",
+      "x": 1.375,
+      "y": 2.625,
+      "yaw": -1.5708,
+      "tolerance_m": 0.25,
+      "note": "Quiet south-west waypoint near no-go boundary tests."
+    }
+  ],
+  "thresholds": [
+    {
+      "label": "Synthetic raised doorway lip",
+      "height_cm": 3.0,
+      "classification": "no_go_boundary",
+      "cells": [
+        [11, 8],
+        [11, 9]
+      ],
+      "mitigation": "Stock Microduck velstand lifts feet ~1-2 cm (step cap 1.5 cm). Treat >=2 cm steps as no-go or add a >=30 cm removable <=5.7 deg wedge ramp."
+    }
+  ],
+  "landmarks": [
+    {
+      "id": "lm-west-wall",
+      "label": "West wall + corner geometry",
+      "x": 0.625,
+      "y": 0.625,
+      "kind": "geometric_tof"
+    },
+    {
+      "id": "lm-north-arch",
+      "label": "North corridor arch",
+      "x": 1.875,
+      "y": 1.125,
+      "kind": "geometric_tof"
+    },
+    {
+      "id": "lm-east-corner",
+      "label": "East play corner geometry",
+      "x": 3.125,
+      "y": 1.125,
+      "kind": "geometric_tof"
+    }
+  ]
+}

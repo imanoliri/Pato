@@ -10,7 +10,7 @@ from typing import Any
 
 from .storage import PrivateStore, utc_now_iso
 
-ALL_SCOPES = ("perform", "story", "conversation", "playground", "stop", "admin")
+ALL_SCOPES = ("perform", "story", "conversation", "playground", "navigate", "companion", "stop", "admin")
 LOCAL_UI_CLIENT_ID = "local-ui"
 TOKENS_FILE = "tokens.json"
 

@@ -40,6 +40,7 @@ class TestPWARoutes(unittest.TestCase):
         self.assertIn("frame-ancestors", hdrs.get("Content-Security-Policy", ""))
         self.assertIn(b"Hello Pato", body)
         self.assertIn(b"STOP", body)
+        self.assertIn(b"explore-map-svg", body)
 
         st_e, _, body_e = self._get("/?embed=1")
         self.assertEqual(st_e, 200)
@@ -65,7 +66,7 @@ class TestPWARoutes(unittest.TestCase):
         self.assertIn(b"queued: false", sw_body)
 
     def test_js_modules_served(self) -> None:
-        for asset in ("/styles.css", "/js/api.js", "/js/duck.js", "/js/speech.js", "/js/app.js"):
+        for asset in ("/styles.css", "/js/api.js", "/js/duck.js", "/js/speech.js", "/js/explorer_companion.js", "/js/app.js"):
             st, _, body = self._get(asset)
             self.assertEqual(st, 200)
             self.assertGreater(len(body), 100)

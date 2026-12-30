@@ -296,6 +296,11 @@ class MicroduckSimAdapter(TargetAdapter):
                 "conversation_provider": _cap(True, "simulated", "Pluggable text reply routing; audio output is mocked."),
                 "playground": _cap(True, "simulated", "Motion/cue flows runnable; audio remains mock-only."),
                 "manual_stop": _cap(True, "simulated", "AI-independent stop disables simulated torque (limp safe-stop)."),
+                "explorer_maps": _cap(
+                    True,
+                    "simulated",
+                    "Planar map navigation coupled with MuJoCo duck-body head/ToF physics (not robotd --sim walking).",
+                ),
                 "depth_tof": _cap(True, "simulated", "Raycasted 8x8 VL53L5CX depth frame from MuJoCo tof site."),
                 "telemetry": _cap(True, "simulated", "Joint angles, velocities, IMU, trunk_z, and sim_time from MuJoCo."),
                 "locomotion": _cap(
@@ -311,6 +316,7 @@ class MicroduckSimAdapter(TargetAdapter):
                     "duck-body reports nominal mock constants (7.4 V, 32 C), not real battery physics.",
                     mocked=True,
                 ),
+                "automatic_docking": _cap(False, "unavailable", "No docking hardware or charging sensor in MuJoCo duck-body."),
                 "external_visuals": _cap(False, "unavailable", "No external screen attached to simulator target."),
             },
         }
@@ -357,6 +363,29 @@ class MicroduckSimAdapter(TargetAdapter):
                 "mode": "unavailable",
                 "error": "locomotion_requires_robotd_sim",
                 "note": "Full biped locomotion requires robotd --sim running velstand.onnx.",
+            }
+        if atype == "nav_scan":
+            yaw_raw = float(action.get("head_yaw", 0.0))
+            yaw_lo, yaw_hi = _JOINT_CLAMP["head_yaw"]
+            yaw = max(yaw_lo, min(yaw_hi, yaw_raw))
+            targets = list(HOME_POSE)
+            targets[JOINT_NAMES.index("head_yaw")] = yaw
+            self.client.set_torque(True)
+            self.client.set_gain(DEFAULT_GAIN_KP)
+            self.client.write_targets(targets)
+            sensors = self.client.read()
+            tof_summary = summarize_tof(self.client.tof())
+            with self._lock:
+                self._torque_enabled = True
+                self._last_command = {"type": "nav_scan", "head_yaw": round(yaw, 4)}
+            return {
+                "accepted": True,
+                "mode": self.target_mode,
+                "evidence_class": "simulated",
+                "head_yaw": round(yaw, 4),
+                "sim_time": sensors.get("sim_time"),
+                "trunk_z": sensors.get("trunk_z"),
+                "tof": tof_summary,
             }
         if atype in ("gesture", "expression", "head_pose"):
             gesture = str(action.get("gesture") or "idle").strip()
