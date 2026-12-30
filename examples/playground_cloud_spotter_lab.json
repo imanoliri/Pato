@@ -1,0 +1,42 @@
+{
+  "schema_version": "pato.activity.v1",
+  "activity_id": "cloud_spotter_lab",
+  "title": "Cloud Spotter Discovery",
+  "kind": "educational_lab",
+  "description": "Synthetic sky-observation learning activity reusing the exact same Playground primitives (invitation, clue, offline action, hint, finish).",
+  "voice_roles": {
+    "pato": { "pitch": 1.18, "rate": 0.98, "lang": "en-US" }
+  },
+  "invitation": "Quack! Let's become cloud spotters together for two minutes!",
+  "rounds": [
+    {
+      "round_id": "round_window",
+      "title": "Step 1: Look at the Sky",
+      "clue_variants": [
+        "Look through a window or outside: is the sky wearing fluffy cotton puffs or a grey blanket?",
+        "Peek at the sky away from the screen and spot the biggest cloud shape."
+      ],
+      "offline_action": "Observe the real sky for a moment, describe one shape out loud, then tap Done.",
+      "hints": [
+        "If it is dark or cloudy, guess whether the clouds look thick or wispy.",
+        "Puffy clouds often look like sheep, boats, or friendly dragons."
+      ]
+    },
+    {
+      "round_id": "round_sketch",
+      "title": "Step 2: Quick Sketch",
+      "clue_variants": [
+        "Draw the sky you just saw with three fast lines on paper.",
+        "Trace the shape of your favorite cloud on a scrap of paper."
+      ],
+      "offline_action": "Sketch away from the screen, then tap Done to finish.",
+      "hints": [
+        "Start with one wavy bottom line, then add puffy bumps on top.",
+        "Add a tiny duck underneath if you like!"
+      ]
+    }
+  ],
+  "finish": "Wonderful sky science! You logged a real cloud observation today!",
+  "finish_offline_prompt": "Give your cloud drawing a silly weather name and stick it on a shelf.",
+  "quiet_abandonment": "Skies wait patiently. We can observe clouds again whenever you like."
+}

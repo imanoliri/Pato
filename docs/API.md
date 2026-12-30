@@ -99,3 +99,18 @@ Explicit mic activation (`listening: false` by default), visible listening indic
 - `POST /api/conversation/sessions/{session_id}/utterance` — submit explicit utterance (`ignored_silence` on empty text)
 - `POST /api/conversation/sessions/{session_id}/reply` — external client reply for active `turn_id` and `expected_epoch`
 - `POST /api/conversation/sessions/{session_id}/close` — close session and clear ephemeral state
+
+
+## Playground (`pato.activity.v1`, P5.1)
+
+Reusable `invitation -> clue -> offline_action -> hint -> finish / quiet_abandonment` primitives built on top of Storyteller and Performer (zero duplicated story engine, zero personal profile persistence).
+
+- `GET /api/playground/activities` — list built-in synthetic (`sunbeam_treasure_hunt`, `cloud_spotter_lab`) and saved private activities
+- `GET /api/playground/activities/{activity_id}` — fetch full activity definition
+- `POST /api/playground/activities` — validate and save activity JSON into `$PATO_DATA_DIR/activities/`
+- `POST /api/playground/start` — start session with deterministic clue selection (`seed` fixed per session)
+- `GET /api/playground/sessions/{session_id}` — inspect active round, clue, offline action, hints
+- `POST /api/playground/sessions/{session_id}/repeat-clue` — repeat exact clue without rerolling
+- `POST /api/playground/sessions/{session_id}/hint` — play next optional hint without advancing round
+- `POST /api/playground/sessions/{session_id}/advance` — idempotent advance (`idempotency_key` / `action_seq` prevents rapid-tap skips)
+- `POST /api/playground/sessions/{session_id}/pause|resume|abandon` — pause, resume, or quiet abandonment
