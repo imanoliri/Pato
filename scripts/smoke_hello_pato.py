@@ -72,13 +72,21 @@ def run_smoke(*, screenshot_path: str | None = None) -> dict:
             page.wait_for_function("() => document.getElementById('duck-stage').dataset.gesture === 'flap'", timeout=5000)
             assert "API quack!" in (page.text_content("#speech-bubble") or "")
 
-            # 4. Diagnostics tab renders capabilities
+            # 4. Explore & Companion tabs render live controls and honest docking status
+            page.click("button.tab[data-tab='explore']")
+            page.wait_for_selector("#explore-map-svg rect", timeout=5000)
+            page.click("button.tab[data-tab='companion']")
+            page.wait_for_selector("#comp-docking-card", timeout=5000)
+            dock_text = page.text_content("#comp-docking-card") or ""
+            assert "Unavailable" in dock_text, f"Unexpected docking card text: {dock_text!r}"
+
+            # 5. Diagnostics tab renders capabilities
             page.click("button.tab[data-tab='diag']")
             page.wait_for_selector("#caps-list .cap-item", timeout=5000)
             cap_count = page.locator("#caps-list .cap-item").count()
-            assert cap_count >= 10, f"Too few capabilities rendered: {cap_count}"
+            assert cap_count >= 14, f"Too few capabilities rendered: {cap_count}"
 
-            # 5. Embed mode check
+            # 6. Embed mode check
             page.goto(f"{base}/?embed=1", wait_until="domcontentloaded", timeout=15000)
             page.wait_for_selector("body.embed-mode #duck-stage .duck-svg", timeout=10000)
 
@@ -93,6 +101,8 @@ def run_smoke(*, screenshot_path: str | None = None) -> dict:
             "ui_hello_ok": True,
             "manual_stop_ok": True,
             "external_api_sync_ok": True,
+            "explore_tab_ok": True,
+            "companion_tab_ok": True,
             "capabilities_rendered": cap_count,
             "embed_mode_ok": True,
             "console_errors": len(console_errors),

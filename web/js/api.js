@@ -182,6 +182,18 @@ export class PatoAPI {
       "explorer.safety.interrupted",
       "explorer.teleop.watchdog_stop",
       "explorer.arrived",
+      "companion.telemetry.updated",
+      "companion.telemetry.stale",
+      "companion.battery.low",
+      "companion.battery.critical",
+      "companion.mission.rejected",
+      "companion.mission.interrupted",
+      "companion.return_home.started",
+      "companion.return_home.retry",
+      "companion.return_home.arrived",
+      "companion.return_home.failed",
+      "companion.recovery.required",
+      "companion.recovered",
     ].forEach((type) => es.addEventListener(type, handle));
 
     es.onerror = () => {

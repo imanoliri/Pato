@@ -143,3 +143,14 @@ Requires scope `navigate` (or `admin`). Works independently of `conversation` or
 - `POST /api/explorer/navigate/{mission_id}/heartbeat` — disconnect watchdog heartbeat
 - `POST /api/explorer/teleop` — bounded manual control (`vx`, `vy`, `vyaw` clamped) with immediate autonomous override & deadman timer
 - `POST /api/explorer/sim/event` — synthetic obstacle/reposition/bump/loss/disconnect/pickup/fall injection (disabled `403` on `physical`)
+
+## Autonomous Companion (`pato.energy_policy.v1`, P7)
+
+Requires scope `companion` (or `admin`). Strictly separates returning to named destination `home` from physical docking and charging (`automatic_docking_supported: false`, `charging_telemetry_supported: false`).
+
+- `GET /api/companion/status` — battery (`volts`, `percent`, `mocked`, `charging_state: "unsupported"`), freshness (`fresh`, `age_s`, `ttl_s`), `power_state`, `recovery_state`, docking flags, and policy
+- `GET /api/companion/docking` — upstream-grounded docking investigation (`pollen-robotics/microduck@40f02ee9`, API v79) and required supervised hardware evidence checklist
+- `GET /api/companion/feasibility` & `POST /api/companion/feasibility` — check mission energy/freshness/reachability feasibility
+- `POST /api/companion/telemetry` — update telemetry (virtual/simulator only; rejects synthetic injection on `physical`); interrupts active Explorer missions immediately on `battery_critical`, `battery_depleted_safe_park`, or `telemetry_stale`
+- `POST /api/companion/return-home` & `GET /api/companion/return-home/{job_id}` — bounded retry return-home coordinator (`physical_charging: false`, `docking_supported: false`)
+- `POST /api/companion/recover` — supervised manual recovery clearing safe-park lockout and persisting recovery history

@@ -57,6 +57,7 @@
       <button class="tab" role="tab" aria-selected="false" data-tab="talk">Talk</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="play">Play</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="explore">Explore</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="companion">Companion</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="diag">Diagnostics</button>
     </nav>
 
@@ -283,6 +284,57 @@
         </div>
       </details>
       <p id="explore-note" class="hint">Return Home is a named destination only; charging and automatic docking remain unavailable until physically validated (#8).</p>
+    </section>
+
+    <section id="panel-companion" class="panel" role="tabpanel" hidden>
+      <div class="section-head">
+        <h2>Autonomous Companion</h2>
+        <span id="comp-mock-pill" class="cap-mode cap-unavailable">mocked</span>
+      </div>
+      <div class="diag-grid">
+        <div class="diag-box">
+          <h3>Battery</h3>
+          <p id="comp-battery-label">—</p>
+        </div>
+        <div class="diag-box">
+          <h3>Freshness</h3>
+          <p id="comp-fresh-label">—</p>
+        </div>
+        <div class="diag-box">
+          <h3>Power State</h3>
+          <p id="comp-power-label">—</p>
+        </div>
+        <div class="diag-box">
+          <h3>Recovery</h3>
+          <p id="comp-recovery-label">ready</p>
+        </div>
+      </div>
+      <div class="control-row">
+        <button id="comp-return-home-btn" type="button" class="btn-primary">Return Home (Destination)</button>
+        <button id="comp-recover-btn" type="button" class="btn-secondary">Manual Recovery</button>
+        <button id="comp-check-feas-btn" type="button" class="btn-small">Check Feasibility</button>
+      </div>
+      <div class="status-line">
+        <span>Feasibility / Job:</span>
+        <strong id="comp-feas-label">ready</strong>
+      </div>
+      <div class="dock-card" id="comp-docking-card">
+        <h3>Automatic Docking: Unavailable (Hardware Validation Pending)</h3>
+        <p id="comp-docking-note">Returning to named destination “home” is separate from physical charging. Upstream Microduck IPC (API v79) exposes no charge-current or dock-contact sensor.</p>
+      </div>
+      <details class="import-drawer">
+        <summary>Simulation battery &amp; fault test controls</summary>
+        <div class="field-group">
+          <label for="comp-sim-pct">Simulated battery % (NP-F550 6.6–8.2 V curve)</label>
+          <input id="comp-sim-pct" type="text" value="20">
+          <div class="control-row">
+            <button id="comp-apply-pct-btn" type="button" class="btn-small">Apply %</button>
+            <button id="comp-sim-crit-btn" type="button" class="btn-small">Critical (10%)</button>
+            <button id="comp-sim-stale-btn" type="button" class="btn-small">Mark Stale</button>
+            <button id="comp-sim-full-btn" type="button" class="btn-small">Reset (80%)</button>
+          </div>
+        </div>
+      </details>
     </section>
 
     <section id="panel-diag" class="panel" role="tabpanel" hidden>

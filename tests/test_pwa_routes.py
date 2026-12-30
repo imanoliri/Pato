@@ -41,6 +41,7 @@ class TestPWARoutes(unittest.TestCase):
         self.assertIn(b"Hello Pato", body)
         self.assertIn(b"STOP", body)
         self.assertIn(b"explore-map-svg", body)
+        self.assertIn(b"comp-docking-card", body)
 
         st_e, _, body_e = self._get("/?embed=1")
         self.assertEqual(st_e, 200)

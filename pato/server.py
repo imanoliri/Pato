@@ -18,6 +18,7 @@ from . import __version__
 from .adapters import TargetAdapter, build_adapter
 from .arbitration import ArbitrationError, ArbitrationManager
 from .auth import AuthManager, ClientIdentity
+from .companion import CompanionEnergyManager
 from .conversation import ConversationManager
 from .events import EventBus, format_sse
 from .explorer import ExplorerEngine
@@ -44,6 +45,7 @@ _EXP_MAP_SELECT_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/select$"
 _EXP_MAP_DESTS_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/destinations$")
 _EXP_MAP_DEST_DEL_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/destinations/([A-Za-z0-9_.-]+)$")
 _EXP_NAV_HB_RE = re.compile(r"^/api/explorer/navigate/([A-Za-z0-9_.-]+)/heartbeat$")
+_COMP_RH_JOB_RE = re.compile(r"^/api/companion/return-home/([A-Za-z0-9_.-]+)$")
 
 
 class PatoApp:
@@ -70,6 +72,8 @@ class PatoApp:
         self.conversation = ConversationManager(self.performer, self.arbitration, self.event_bus)
         self.playground = PlaygroundEngine(self.store, self.storyteller, self.performer, self.arbitration, self.event_bus)
         self.explorer = ExplorerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
+        self.companion = CompanionEnergyManager(self.store, self.arbitration, self.event_bus, self.adapter, self.explorer)
+        self.explorer.set_companion(self.companion)
         self.web_dir = (web_dir or (default_repo_root() / "web")).resolve()
         self.embed_origins = embed_origins or self._read_embed_origins()
         self.allow_local_ui_bootstrap = allow_local_ui_bootstrap and os.environ.get("PATO_REQUIRE_EXPLICIT_TOKEN") != "1"
@@ -467,6 +471,50 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             if not identity or not self._require_scope(identity, "navigate"):
                 return
             self._send_json(HTTPStatus.OK, self.app.explorer.get_camera_frame())
+            return
+
+        if path == "/api/companion/status":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            self._send_json(HTTPStatus.OK, self.app.companion.get_status())
+            return
+
+        if path == "/api/companion/docking":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            self._send_json(HTTPStatus.OK, self.app.companion.get_docking_status())
+            return
+
+        if path == "/api/companion/feasibility":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            dest = query.get("destination_id", [None])[0]
+            kind = query.get("kind", ["navigate"])[0]
+            is_home = query.get("is_return_home", ["false"])[0].lower() == "true"
+            self._send_json(
+                HTTPStatus.OK,
+                self.app.companion.check_mission_feasibility(
+                    kind=kind,
+                    destination_id=dest,
+                    is_return_home=is_home,
+                ),
+            )
+            return
+
+        crh_match = _COMP_RH_JOB_RE.match(path)
+        if crh_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            try:
+                job = self.app.companion.get_return_home_job(crh_match.group(1))
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"job": job})
             return
 
         if path == "/api/events":
@@ -1018,6 +1066,92 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             try:
                 body = self._read_json_body()
                 res = self.app.explorer.inject_sim_event(str(body.get("event") or ""), body)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/companion/feasibility":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            try:
+                body = self._read_json_body()
+                res = self.app.companion.check_mission_feasibility(
+                    kind=str(body.get("kind") or "navigate"),
+                    destination_id=body.get("destination_id"),
+                    distance_m=float(body["distance_m"]) if body.get("distance_m") is not None else None,
+                    duration_s=float(body.get("duration_s", 0.0)),
+                    is_return_home=bool(body.get("is_return_home", False)),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/companion/telemetry":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            try:
+                body = self._read_json_body()
+                res = self.app.companion.update_telemetry(
+                    volts=body.get("volts"),
+                    percent=body.get("percent"),
+                    source=body.get("source"),
+                    mocked=body.get("mocked"),
+                    stale=bool(body.get("stale", False)),
+                    age_override_s=body.get("age_override_s"),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/companion/return-home":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            try:
+                body = self._read_json_body()
+                job = self.app.companion.start_return_home(
+                    client_id=identity.client_id,
+                    destination_id=body.get("destination_id"),
+                    expected_epoch=body.get("expected_epoch"),
+                    max_retries=int(body["max_retries"]) if body.get("max_retries") is not None else None,
+                    retry_delay_ms=int(body.get("retry_delay_ms", 120)),
+                    timeout_ms=int(body.get("timeout_ms", 20000)),
+                    step_interval_ms=int(body.get("step_interval_ms", 40)),
+                    heartbeat_timeout_ms=int(body["heartbeat_timeout_ms"]) if body.get("heartbeat_timeout_ms") is not None else None,
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.ACCEPTED, {"job": job})
+            return
+
+        if path == "/api/companion/recover":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "companion"):
+                return
+            try:
+                body = self._read_json_body()
+                res = self.app.companion.manual_recover(
+                    client_id=identity.client_id,
+                    reason=str(body.get("reason") or "operator_manual_recovery"),
+                    relocalize_pose=body.get("relocalize_pose"),
+                    battery_percent=body.get("battery_percent"),
+                    battery_volts=body.get("battery_volts"),
+                )
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
                 return

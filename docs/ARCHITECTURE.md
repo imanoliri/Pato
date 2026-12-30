@@ -26,4 +26,5 @@ Pato is a standalone, open-source local service implemented with Python `>=3.12`
 | `pato/arbitration.py` | Single-output lock, `stop_epoch`, boot reconciliation, `hello_pato` mission runner |
 | `pato/server.py` | `ThreadingHTTPServer` HTTP JSON API, SSE stream, static PWA serving |
 | `pato/explorer.py` | P6 Explorer: private maps, A* replanning, 2-stop markerless relocalization, bounded teleop, destination nav |
+| `pato/companion.py` | P7 Autonomous Companion: energy policy, freshness gating, return-home bounded retries, recovery & docking honesty |
 | `pato/__main__.py` | CLI (`serve`, `backup`, `restore`, `tokens`) |

@@ -348,3 +348,115 @@ export function initExplorePanel({ api, duck, speechBubble }) {
 
   return { refresh, onEvent };
 }
+
+export function initCompanionPanel({ api, duck }) {
+  const mockPill = document.getElementById("comp-mock-pill");
+  const batLabel = document.getElementById("comp-battery-label");
+  const freshLabel = document.getElementById("comp-fresh-label");
+  const powerLabel = document.getElementById("comp-power-label");
+  const recLabel = document.getElementById("comp-recovery-label");
+  const feasLabel = document.getElementById("comp-feas-label");
+  const dockNote = document.getElementById("comp-docking-note");
+  const rhBtn = document.getElementById("comp-return-home-btn");
+  const recoverBtn = document.getElementById("comp-recover-btn");
+  const checkBtn = document.getElementById("comp-check-feas-btn");
+  const pctInput = document.getElementById("comp-sim-pct");
+
+  if (!batLabel) return { refresh: () => {}, onEvent: () => {} };
+
+  function render(st) {
+    if (!st || !st.battery) return;
+    batLabel.textContent = `${st.battery.percent}% (${Number(st.battery.volts).toFixed(2)} V)`;
+    freshLabel.textContent = st.freshness?.fresh ? `fresh (${st.freshness.age_s}s)` : `stale (${st.freshness?.age_s ?? "?"}s)`;
+    powerLabel.textContent = st.power_state || "unknown";
+    recLabel.textContent = st.recovery_state?.required
+      ? `required (${st.recovery_state.reason || "safe_parked"})`
+      : "ready";
+    mockPill.textContent = st.battery.mocked ? `mocked (${st.evidence_class})` : st.evidence_class;
+  }
+
+  async function refresh() {
+    try {
+      const [st, dock] = await Promise.all([
+        api.request("GET", "/api/companion/status"),
+        api.request("GET", "/api/companion/docking"),
+      ]);
+      render(st);
+      if (dock && dockNote) {
+        dockNote.textContent = dock.note || dockNote.textContent;
+      }
+    } catch (_err) {
+      powerLabel.textContent = "offline / auth needed";
+    }
+  }
+
+  rhBtn.addEventListener("click", async () => {
+    try {
+      const res = await api.request("POST", "/api/companion/return-home", { step_interval_ms: 80 });
+      feasLabel.textContent = `return_home started (${res.job.job_id})`;
+      duck.apply("nod", "calm", 800);
+    } catch (err) {
+      feasLabel.textContent = `${err.data?.error || "blocked"}: ${err.message}`;
+    }
+  });
+
+  recoverBtn.addEventListener("click", async () => {
+    try {
+      const st = await api.request("POST", "/api/companion/recover", {
+        reason: "pwa_manual_recovery",
+        battery_percent: 80,
+      });
+      render(st);
+      feasLabel.textContent = "recovered (ready)";
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
+  });
+
+  checkBtn.addEventListener("click", async () => {
+    try {
+      const f = await api.request("POST", "/api/companion/feasibility", { destination_id: "play_corner" });
+      feasLabel.textContent = f.feasible ? `feasible (${f.projected_percent}% projected)` : `rejected: ${f.reason}`;
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
+  });
+
+  document.getElementById("comp-apply-pct-btn")?.addEventListener("click", async () => {
+    const pct = Number(pctInput.value);
+    try {
+      const st = await api.request("POST", "/api/companion/telemetry", { percent: pct, stale: false });
+      render(st);
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
+  });
+  document.getElementById("comp-sim-crit-btn")?.addEventListener("click", async () => {
+    const st = await api.request("POST", "/api/companion/telemetry", { percent: 10, stale: false });
+    render(st);
+  });
+  document.getElementById("comp-sim-stale-btn")?.addEventListener("click", async () => {
+    const st = await api.request("POST", "/api/companion/telemetry", { stale: true });
+    render(st);
+  });
+  document.getElementById("comp-sim-full-btn")?.addEventListener("click", async () => {
+    const st = await api.request("POST", "/api/companion/telemetry", { percent: 80, stale: false });
+    render(st);
+  });
+
+  function onEvent(ev) {
+    if (ev.type.startsWith("companion.")) {
+      if (ev.type === "companion.return_home.arrived") {
+        feasLabel.textContent = "arrived home (charging unsupported)";
+      } else if (ev.type === "companion.return_home.failed") {
+        feasLabel.textContent = `failed: ${ev.payload?.reason || "recovery needed"}`;
+      } else if (ev.type === "companion.mission.interrupted") {
+        feasLabel.textContent = `interrupted: ${ev.payload?.reason}`;
+      }
+      refresh();
+    }
+  }
+
+  return { refresh, onEvent };
+}
+
