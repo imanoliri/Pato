@@ -1,0 +1,126 @@
+{
+  "schema_version": "pato.story.v1",
+  "story_id": "story_whispering_lantern_dragon",
+  "title": "The Whispering Lantern Dragon",
+  "description": "Synthetic First Milestone two-branch story featuring three distinct voice roles, animated gestures, a repeatable rhyme clue, parent cue choices, and an offline activity at each ending.",
+  "start_chapter": "invitation_and_clue",
+  "voice_roles": {
+    "narrator": { "pitch": 0.94, "rate": 0.92, "lang": "en-US" },
+    "pato": { "pitch": 1.24, "rate": 1.05, "lang": "en-US" },
+    "ember_dragon": { "pitch": 0.72, "rate": 0.88, "lang": "en-US" }
+  },
+  "chapters": [
+    {
+      "chapter_id": "invitation_and_clue",
+      "title": "The Lantern Clue",
+      "beats": [
+        {
+          "role": "narrator",
+          "text": "As dusk painted the pond amber, a small friendly dragon left two glowing footprints in the reeds.",
+          "gesture": "nod",
+          "expression": "calm",
+          "sound": "gentle_bell",
+          "duration_ms": 1800
+        },
+        {
+          "role": "pato",
+          "text": "Quack! Look! Ember the lantern dragon wants us to pick the next path.",
+          "gesture": "wave",
+          "expression": "excited",
+          "sound": "quack",
+          "duration_ms": 1600
+        },
+        {
+          "role": "ember_dragon",
+          "text": "Listen closely: Warm light floats above the stream, while silver dots hide where crickets dream.",
+          "gesture": "curious_tilt",
+          "expression": "whisper",
+          "sound": "sparkle",
+          "is_clue": true,
+          "duration_ms": 2000
+        }
+      ],
+      "clue": "Warm light floats above the stream, while silver dots hide where crickets dream.",
+      "choice_prompt": "Parent cue — which path should Pato and Ember follow?",
+      "choice_timeout_ms": 120000,
+      "choices": [
+        {
+          "choice_id": "lantern_bridge",
+          "label": "Lantern Bridge",
+          "next_chapter": "lantern_bridge"
+        },
+        {
+          "choice_id": "star_meadow",
+          "label": "Star Meadow",
+          "next_chapter": "star_meadow"
+        }
+      ]
+    },
+    {
+      "chapter_id": "lantern_bridge",
+      "title": "Across the Lantern Bridge",
+      "beats": [
+        {
+          "role": "narrator",
+          "text": "Paper lanterns swayed softly above the wooden bridge, turning every ripple gold.",
+          "gesture": "happy_hop",
+          "expression": "happy",
+          "sound": "chime",
+          "duration_ms": 1600
+        },
+        {
+          "role": "ember_dragon",
+          "text": "You found my floating light! Now make a lantern of your own away from the screen.",
+          "gesture": "celebrate",
+          "expression": "excited",
+          "sound": "sparkle",
+          "duration_ms": 1800
+        },
+        {
+          "role": "pato",
+          "text": "Have fun folding or drawing your warm paper lantern together! Quack!",
+          "gesture": "bow",
+          "expression": "happy",
+          "duration_ms": 1500
+        }
+      ],
+      "offline_activity": {
+        "title": "Make a Paper Lantern",
+        "prompt": "Away from the screen, draw or fold one warm paper lantern together and pick a friendly dragon name for it."
+      }
+    },
+    {
+      "chapter_id": "star_meadow",
+      "title": "Under the Star Meadow",
+      "beats": [
+        {
+          "role": "narrator",
+          "text": "Fireflies drifted across the meadow like tiny silver stars above the tall grass.",
+          "gesture": "curious_tilt",
+          "expression": "calm",
+          "sound": "gentle_bell",
+          "duration_ms": 1600
+        },
+        {
+          "role": "ember_dragon",
+          "text": "You listened well! Connect five bright dots on paper to draw my dragon constellation.",
+          "gesture": "flap",
+          "expression": "excited",
+          "sound": "sparkle",
+          "duration_ms": 1800
+        },
+        {
+          "role": "pato",
+          "text": "Sleepy smiles and starry skies! Enjoy drawing your constellation together.",
+          "gesture": "bow",
+          "expression": "happy",
+          "duration_ms": 1500
+        }
+      ],
+      "offline_activity": {
+        "title": "Draw a Dragon Constellation",
+        "prompt": "Away from the screen, place five dots on paper and connect them into your own friendly dragon constellation."
+      }
+    }
+  ]
+}

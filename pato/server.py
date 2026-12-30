@@ -20,6 +20,7 @@ from .arbitration import ArbitrationError, ArbitrationManager
 from .auth import AuthManager, ClientIdentity
 from .events import EventBus, format_sse
 from .performer import PerformerEngine
+from .storyteller import StorytellerEngine
 from .storage import PrivateStore, default_repo_root, utc_now_iso
 
 MAX_REQUEST_BODY_BYTES = 512 * 1024  # 512 KiB
@@ -27,6 +28,9 @@ _MISSION_RE = re.compile(r"^/api/missions/([A-Za-z0-9_.-]+)$")
 _MISSION_CANCEL_RE = re.compile(r"^/api/missions/([A-Za-z0-9_.-]+)/cancel$")
 _PERF_SCRIPT_RE = re.compile(r"^/api/performer/scripts/([A-Za-z0-9_.-]+)$")
 _PERF_ACTION_RE = re.compile(r"^/api/performer/missions/([A-Za-z0-9_.-]+)/(pause|resume|cue|cancel)$")
+_STORY_ID_RE = re.compile(r"^/api/stories/([A-Za-z0-9_.-]+)$")
+_STORY_SESSION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)$")
+_STORY_ACTION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)/(choose|repeat-clue|next|pause|resume|stop)$")
 
 
 class PatoApp:
@@ -48,6 +52,7 @@ class PatoApp:
         self.event_bus = EventBus()
         self.arbitration = ArbitrationManager(self.store, self.event_bus, self.adapter)
         self.performer = PerformerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
+        self.storyteller = StorytellerEngine(self.store, self.performer, self.arbitration, self.event_bus)
         self.web_dir = (web_dir or (default_repo_root() / "web")).resolve()
         self.embed_origins = embed_origins or self._read_embed_origins()
         self.allow_local_ui_bootstrap = allow_local_ui_bootstrap and os.environ.get("PATO_REQUIRE_EXPLICIT_TOKEN") != "1"
@@ -99,7 +104,10 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", self._frame_ancestors_csp())
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _read_json_body(self) -> dict[str, Any]:
         raw_len = self.headers.get("Content-Length")
@@ -292,6 +300,43 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"script": script})
             return
 
+        if path == "/api/stories":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "story"):
+                return
+            self._send_json(HTTPStatus.OK, {"stories": self.app.storyteller.list_stories()})
+            return
+
+        ss_match = _STORY_SESSION_RE.match(path)
+        if ss_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "story"):
+                return
+            try:
+                sess = self.app.storyteller.get_session(
+                    ss_match.group(1),
+                    client_id=identity.client_id,
+                    is_admin=identity.is_admin,
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"session": sess})
+            return
+
+        sid_match = _STORY_ID_RE.match(path)
+        if sid_match and sid_match.group(1) not in ("start", "import-url", "sessions"):
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "story"):
+                return
+            try:
+                story = self.app.storyteller.get_story(sid_match.group(1))
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"story": story})
+            return
+
         if path == "/api/events":
             identity = self._authenticate(allow_query=True, query=query)
             if not identity:
@@ -459,6 +504,96 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(exc.status_code, exc.to_dict())
                 return
             self._send_json(HTTPStatus.OK, out)
+            return
+
+        if path == "/api/stories":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "story"):
+                return
+            try:
+                body = self._read_json_body()
+                if "story" in body and isinstance(body["story"], dict):
+                    saved = self.app.storyteller.save_story(body["story"])
+                elif "content" in body:
+                    saved = self.app.storyteller.import_text(
+                        str(body["content"]),
+                        fmt=str(body.get("format") or "auto"),
+                        title=str(body.get("title") or "Imported Story"),
+                    )
+                else:
+                    saved = self.app.storyteller.save_story(body)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.CREATED, {"story": saved})
+            return
+
+        if path == "/api/stories/import-url":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "story"):
+                return
+            try:
+                body = self._read_json_body()
+                saved = self.app.storyteller.import_url(str(body.get("url") or ""))
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.CREATED, {"story": saved})
+            return
+
+        if path == "/api/stories/start":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "story"):
+                return
+            try:
+                body = self._read_json_body()
+                sess = self.app.storyteller.start_session(
+                    story_id=str(body.get("story_id") or ""),
+                    client_id=identity.client_id,
+                    speed_scale=float(body.get("speed_scale", 1.0)),
+                    choice_timeout_ms=int(body["choice_timeout_ms"]) if body.get("choice_timeout_ms") else None,
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.ACCEPTED, {"session": sess})
+            return
+
+        sa_match = _STORY_ACTION_RE.match(path)
+        if sa_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "story"):
+                return
+            sid, action = sa_match.group(1), sa_match.group(2)
+            try:
+                body = self._read_json_body()
+                if action == "choose":
+                    sess = self.app.storyteller.choose(
+                        sid,
+                        choice_id=str(body.get("choice_id") or ""),
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        expected_epoch=body.get("expected_epoch"),
+                    )
+                    self._send_json(HTTPStatus.ACCEPTED, {"session": sess})
+                elif action == "repeat-clue":
+                    res = self.app.storyteller.repeat_clue(sid, client_id=identity.client_id, is_admin=identity.is_admin)
+                    self._send_json(HTTPStatus.ACCEPTED, res)
+                elif action == "next":
+                    sess = self.app.storyteller.next_page(sid, client_id=identity.client_id, is_admin=identity.is_admin)
+                    self._send_json(HTTPStatus.ACCEPTED, {"session": sess})
+                elif action == "pause":
+                    self._send_json(HTTPStatus.OK, {"session": self.app.storyteller.pause(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
+                elif action == "resume":
+                    self._send_json(HTTPStatus.OK, {"session": self.app.storyteller.resume(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
+                else:
+                    self._send_json(HTTPStatus.OK, {"session": self.app.storyteller.stop(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
             return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "message": f"Unknown API endpoint: {path}"})

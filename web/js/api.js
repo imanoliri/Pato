@@ -147,6 +147,15 @@ export class PatoAPI {
       "mission.timed_out",
       "performer.step.skipped",
       "performer.warning",
+      "story.chapter.started",
+      "story.awaiting_choice",
+      "story.awaiting_page_turn",
+      "story.choice.timeout",
+      "story.clue.repeated",
+      "story.paused",
+      "story.resumed",
+      "story.stopped",
+      "story.finished",
     ].forEach((type) => es.addEventListener(type, handle));
 
     es.onerror = () => {
