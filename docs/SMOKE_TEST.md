@@ -8,7 +8,15 @@
 python3 -m unittest discover -s tests -v
 ```
 
-Covers storage isolation & verified backup/restore, auth/scopes, capabilities, arbitration (`409 busy`, `stop_epoch`, restart reconciliation), PWA assets/CSP, Performer scripts, Storyteller loader/SSRF/dragon story branches, Conversation isolation/stale-reply/provider-loss, and Playground idempotency/repeat-without-rerolling/zero-profiles.
+Covers storage isolation & verified backup/restore, auth/scopes, capabilities, arbitration (`409 busy`, `stop_epoch`, restart reconciliation), PWA assets/CSP, Performer scripts, Storyteller loader/SSRF/dragon story branches, Conversation isolation/stale-reply/provider-loss, Playground idempotency/repeat-without-rerolling/zero-profiles, Explorer maps/relocalization/replanning/watchdogs/teleop, and Autonomous Companion energy/freshness/live-interruption/bounded-retries/recovery/docking honesty.
+
+## Physics-Simulated Explorer & Companion Verification
+
+```bash
+python3 scripts/sim_explorer_companion_verify.py --skip-setup
+```
+
+Runs against pinned MuJoCo `duck-body` (`PROTOCOL = 1`) in `$PATO_SIM_CACHE` (evidence class: `simulated`, not `robotd --sim` bipedal walking and not physical hardware).
 
 ## Headless Browser Smoke (Hello Pato)
 

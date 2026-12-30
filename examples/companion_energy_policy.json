@@ -1,0 +1,25 @@
+{
+  "schema_version": "pato.energy_policy.v1",
+  "synthetic": true,
+  "description": "Default synthetic energy, telemetry-freshness, recovery, and docking policy grounded in pinned pollen-robotics/microduck@40f02ee9 (NP-F550 2S supply voltage estimate; no dedicated fuel gauge or docking IPC).",
+  "battery_curve": {
+    "pack": "NP-F550 2S (estimated from averaged Dynamixel servo supply voltage register 144)",
+    "empty_volts": 6.6,
+    "full_volts": 8.2,
+    "shutdown_volts": 6.6
+  },
+  "low_battery_pct": 25.0,
+  "critical_battery_pct": 15.0,
+  "min_mission_reserve_pct": 12.0,
+  "drain_pct_per_meter": 1.8,
+  "drain_pct_per_minute": 1.2,
+  "telemetry_freshness_ttl_s": 15.0,
+  "max_return_home_retries": 2,
+  "home_destination_id": "home",
+  "docking": {
+    "supported": false,
+    "charging_telemetry_supported": false,
+    "hardware_validated": false,
+    "note": "Returning to named destination 'home' is strictly separate from physical docking and charging."
+  }
+}

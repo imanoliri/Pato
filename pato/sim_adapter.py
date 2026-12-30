@@ -301,6 +301,12 @@ class MicroduckSimAdapter(TargetAdapter):
                     "simulated",
                     "Planar map navigation coupled with MuJoCo duck-body head/ToF physics (not robotd --sim walking).",
                 ),
+                "energy_policy": _cap(
+                    True,
+                    "simulated",
+                    "Simulated energy/recovery policy over mocked duck-body battery voltage (7.4 V constant).",
+                    mocked=True,
+                ),
                 "depth_tof": _cap(True, "simulated", "Raycasted 8x8 VL53L5CX depth frame from MuJoCo tof site."),
                 "telemetry": _cap(True, "simulated", "Joint angles, velocities, IMU, trunk_z, and sim_time from MuJoCo."),
                 "locomotion": _cap(
@@ -314,6 +320,12 @@ class MicroduckSimAdapter(TargetAdapter):
                     False,
                     "simulated",
                     "duck-body reports nominal mock constants (7.4 V, 32 C), not real battery physics.",
+                    mocked=True,
+                ),
+                "charging_telemetry": _cap(
+                    False,
+                    "unavailable",
+                    "No charge-current or dock-contact sensor in MuJoCo duck-body.",
                     mocked=True,
                 ),
                 "automatic_docking": _cap(False, "unavailable", "No docking hardware or charging sensor in MuJoCo duck-body."),
