@@ -156,6 +156,12 @@ export class PatoAPI {
       "story.resumed",
       "story.stopped",
       "story.finished",
+      "conversation.session.started",
+      "conversation.mic.state",
+      "conversation.utterance",
+      "conversation.reply",
+      "conversation.provider_unavailable",
+      "conversation.session.closed",
     ].forEach((type) => es.addEventListener(type, handle));
 
     es.onerror = () => {

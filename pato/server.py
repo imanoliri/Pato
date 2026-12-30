@@ -18,6 +18,7 @@ from . import __version__
 from .adapters import TargetAdapter, build_adapter
 from .arbitration import ArbitrationError, ArbitrationManager
 from .auth import AuthManager, ClientIdentity
+from .conversation import ConversationManager
 from .events import EventBus, format_sse
 from .performer import PerformerEngine
 from .storyteller import StorytellerEngine
@@ -31,6 +32,8 @@ _PERF_ACTION_RE = re.compile(r"^/api/performer/missions/([A-Za-z0-9_.-]+)/(pause
 _STORY_ID_RE = re.compile(r"^/api/stories/([A-Za-z0-9_.-]+)$")
 _STORY_SESSION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)$")
 _STORY_ACTION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)/(choose|repeat-clue|next|pause|resume|stop)$")
+_CONV_SESSION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)$")
+_CONV_ACTION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)/(mic|utterance|reply|close)$")
 
 
 class PatoApp:
@@ -53,6 +56,7 @@ class PatoApp:
         self.arbitration = ArbitrationManager(self.store, self.event_bus, self.adapter)
         self.performer = PerformerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
         self.storyteller = StorytellerEngine(self.store, self.performer, self.arbitration, self.event_bus)
+        self.conversation = ConversationManager(self.performer, self.arbitration, self.event_bus)
         self.web_dir = (web_dir or (default_repo_root() / "web")).resolve()
         self.embed_origins = embed_origins or self._read_embed_origins()
         self.allow_local_ui_bootstrap = allow_local_ui_bootstrap and os.environ.get("PATO_REQUIRE_EXPLICIT_TOKEN") != "1"
@@ -337,6 +341,26 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"story": story})
             return
 
+        if path == "/api/conversation/providers":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "conversation"):
+                return
+            self._send_json(HTTPStatus.OK, {"providers": self.app.conversation.list_providers()})
+            return
+
+        cs_match = _CONV_SESSION_RE.match(path)
+        if cs_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "conversation"):
+                return
+            try:
+                sess = self.app.conversation.get_session(cs_match.group(1), client_id=identity.client_id, is_admin=identity.is_admin)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"session": sess})
+            return
+
         if path == "/api/events":
             identity = self._authenticate(allow_query=True, query=query)
             if not identity:
@@ -593,6 +617,77 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, {"session": self.app.storyteller.stop(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
+                return
+            return
+
+        if path == "/api/conversation/sessions":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "conversation"):
+                return
+            try:
+                body = self._read_json_body()
+                sess = self.app.conversation.create_session(
+                    client_id=identity.client_id,
+                    provider_id=str(body.get("provider_id") or "deterministic_local"),
+                    on_provider_error=str(body.get("on_provider_error") or "quiet_exit"),
+                    speed_scale=float(body.get("speed_scale", 1.0)),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.CREATED, {"session": sess})
+            return
+
+        ca_match = _CONV_ACTION_RE.match(path)
+        if ca_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "conversation"):
+                return
+            sid, action = ca_match.group(1), ca_match.group(2)
+            try:
+                body = self._read_json_body()
+                if action == "mic":
+                    sess = self.app.conversation.set_mic(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        listening=body.get("listening"),
+                        muted=body.get("muted"),
+                    )
+                    self._send_json(HTTPStatus.OK, {"session": sess})
+                elif action == "utterance":
+                    res = self.app.conversation.submit_utterance(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        text=str(body.get("text") or ""),
+                        stt_ms=int(body.get("stt_ms", 0)),
+                        explicit_text_turn=bool(body.get("explicit_text_turn", False)),
+                    )
+                    code = HTTPStatus.ACCEPTED if res.get("status") in ("replied", "awaiting_external_reply") else HTTPStatus.OK
+                    self._send_json(code, res)
+                elif action == "reply":
+                    reply_obj = body.get("reply") if isinstance(body.get("reply"), dict) else body
+                    res = self.app.conversation.submit_external_reply(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        turn_id=str(body.get("turn_id") or ""),
+                        reply=reply_obj,
+                        expected_epoch=body.get("expected_epoch"),
+                    )
+                    self._send_json(HTTPStatus.ACCEPTED, res)
+                else:
+                    sess = self.app.conversation.close_session(sid, client_id=identity.client_id, is_admin=identity.is_admin)
+                    self._send_json(HTTPStatus.OK, {"session": sess})
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
                 return
             return
 

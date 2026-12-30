@@ -144,7 +144,27 @@
 
     <section id="panel-talk" class="panel" role="tabpanel" hidden>
       <h2>Conversation</h2>
-      <p class="hint">Explicit mic activation and session-scoped pluggable voice routing arrive in P4.1.</p>
+      <div class="field-group">
+        <label for="talk-provider-select">Reply provider</label>
+        <select id="talk-provider-select">
+          <option value="deterministic_local">Deterministic Local (no cloud/LLM)</option>
+          <option value="external_agent">External Agent (session-scoped)</option>
+        </select>
+      </div>
+      <div class="control-row">
+        <button id="talk-mic-btn" type="button" class="btn-primary">Start Listening</button>
+        <button id="talk-mute-btn" type="button" class="btn-secondary">Mute</button>
+        <button id="talk-close-btn" type="button" class="btn-small">End Session</button>
+      </div>
+      <div class="status-line">
+        <span id="talk-listening-badge">Mic: Off (no passive listening)</span>
+        <strong id="talk-latency-label">latency: —</strong>
+      </div>
+      <form id="talk-form" class="token-form">
+        <input id="talk-text-input" type="text" maxlength="300" placeholder="Say something to Pato (or use mic)">
+        <button type="submit" class="btn-small">Send</button>
+      </form>
+      <p id="talk-status-note" class="hint">Zero passive recording or default transcript retention.</p>
     </section>
 
     <section id="panel-play" class="panel" role="tabpanel" hidden>
