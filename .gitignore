@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.pato-data/
+pato-data/
+*.tar.gz
+*.tar
+*.tgz
+*.gpg
+*.log
+.DS_Store
