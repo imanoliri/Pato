@@ -413,3 +413,195 @@ export function initStoryPanel({ api, speech, duck, speechBubble }) {
 
   return { refresh, onEvent };
 }
+
+
+export function initTalkPanel({ api, speech, duck }) {
+  const providerSel = document.getElementById("talk-provider-select");
+  const micBtn = document.getElementById("talk-mic-btn");
+  const muteBtn = document.getElementById("talk-mute-btn");
+  const closeBtn = document.getElementById("talk-close-btn");
+  const listeningBadge = document.getElementById("talk-listening-badge");
+  const latencyLabel = document.getElementById("talk-latency-label");
+  const talkForm = document.getElementById("talk-form");
+  const textInput = document.getElementById("talk-text-input");
+  const noteEl = document.getElementById("talk-status-note");
+
+  if (!micBtn) return { onEvent: () => {} };
+
+  let sessionId = null;
+  let listening = false;
+  let muted = false;
+  let recognition = null;
+
+  function renderMic() {
+    if (muted) {
+      listeningBadge.textContent = "Mic: Muted";
+      listeningBadge.className = "";
+      micBtn.textContent = "Start Listening";
+      muteBtn.textContent = "Unmute";
+    } else if (listening) {
+      listeningBadge.textContent = "● Listening (active)";
+      listeningBadge.className = "mic-listening";
+      micBtn.textContent = "Stop Listening";
+      muteBtn.textContent = "Mute";
+    } else {
+      listeningBadge.textContent = "Mic: Off (no passive listening)";
+      listeningBadge.className = "";
+      micBtn.textContent = "Start Listening";
+      muteBtn.textContent = "Mute";
+    }
+  }
+
+  async function ensureSession() {
+    if (sessionId) return sessionId;
+    const res = await api.request("POST", "/api/conversation/sessions", {
+      provider_id: providerSel.value || "deterministic_local",
+      on_provider_error: "quiet_exit",
+    });
+    sessionId = res.session.session_id;
+    return sessionId;
+  }
+
+  function stopRecognition() {
+    if (recognition) {
+      try {
+        recognition.stop();
+      } catch (_err) {
+        // ignore
+      }
+      recognition = null;
+    }
+  }
+
+  micBtn.addEventListener("click", async () => {
+    speech.unlock();
+    try {
+      const sid = await ensureSession();
+      const nextListening = !listening;
+      const res = await api.request("POST", `/api/conversation/sessions/${sid}/mic`, {
+        listening: nextListening,
+        muted: nextListening ? false : muted,
+      });
+      listening = res.session.listening;
+      muted = res.session.muted;
+      renderMic();
+
+      if (listening) {
+        duck.apply("listen", "listening");
+        const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (Rec) {
+          const startedAt = performance.now();
+          recognition = new Rec();
+          recognition.lang = "en-US";
+          recognition.interimResults = false;
+          recognition.onresult = async (evt) => {
+            const transcript = evt.results?.[0]?.[0]?.transcript || "";
+            const sttMs = Math.round(performance.now() - startedAt);
+            if (transcript) {
+              await sendUtterance(transcript, sttMs, false);
+            }
+          };
+          recognition.onerror = () => {
+            noteEl.textContent = "Browser speech recognition unavailable or denied; use the text box below.";
+          };
+          recognition.onend = () => {
+            recognition = null;
+          };
+          try {
+            recognition.start();
+          } catch (_err) {
+            noteEl.textContent = "Mic permission unavailable; use the text box below.";
+          }
+        } else {
+          noteEl.textContent = "Mic active in session mode (no browser SpeechRecognition; type below to test).";
+        }
+      } else {
+        stopRecognition();
+        duck.apply("idle", "calm");
+      }
+    } catch (err) {
+      noteEl.textContent = err.message;
+    }
+  });
+
+  muteBtn.addEventListener("click", async () => {
+    stopRecognition();
+    try {
+      const sid = await ensureSession();
+      const res = await api.request("POST", `/api/conversation/sessions/${sid}/mic`, {
+        muted: !muted,
+      });
+      muted = res.session.muted;
+      listening = res.session.listening;
+      renderMic();
+      if (muted) duck.apply("idle", "calm");
+    } catch (err) {
+      noteEl.textContent = err.message;
+    }
+  });
+
+  closeBtn.addEventListener("click", async () => {
+    stopRecognition();
+    listening = false;
+    muted = false;
+    if (sessionId) {
+      await api.request("POST", `/api/conversation/sessions/${sessionId}/close`).catch(() => {});
+      sessionId = null;
+    }
+    latencyLabel.textContent = "latency: —";
+    noteEl.textContent = "Session closed. Zero transcripts retained.";
+    renderMic();
+  });
+
+  async function sendUtterance(text, sttMs = 0, explicitText = true) {
+    speech.unlock();
+    try {
+      const sid = await ensureSession();
+      const res = await api.request("POST", `/api/conversation/sessions/${sid}/utterance`, {
+        text,
+        stt_ms: sttMs,
+        explicit_text_turn: explicitText,
+      });
+      if (res.latency_ms) {
+        latencyLabel.textContent = `latency: ${res.latency_ms.total_turn_ms} ms`;
+      }
+      if (res.status === "quiet_exit") {
+        noteEl.textContent = "Provider unavailable — exited quietly.";
+      } else if (res.status === "awaiting_external_reply") {
+        noteEl.textContent = `Awaiting external client reply for turn ${res.turn_id}…`;
+      }
+    } catch (err) {
+      noteEl.textContent = err.message;
+    }
+  }
+
+  talkForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const val = textInput.value.trim();
+    textInput.value = "";
+    await sendUtterance(val, 0, true);
+  });
+
+  providerSel.addEventListener("change", async () => {
+    if (sessionId) {
+      await api.request("POST", `/api/conversation/sessions/${sessionId}/close`).catch(() => {});
+      sessionId = null;
+      listening = false;
+      renderMic();
+    }
+  });
+
+  function onEvent(ev) {
+    if (ev.type === "system.stopped") {
+      stopRecognition();
+      listening = false;
+      renderMic();
+      return;
+    }
+    if (ev.type === "conversation.reply" && ev.payload?.latency_ms) {
+      latencyLabel.textContent = `latency: ${ev.payload.latency_ms.total_turn_ms} ms`;
+    }
+  }
+
+  return { onEvent };
+}

@@ -86,3 +86,16 @@ Built directly on top of Performer. Accepts JSON (`pato.story.v1`), structured t
 - `POST /api/stories/sessions/{session_id}/choose` — parent cue branch selection (`400 invalid_choice` preserves state)
 - `POST /api/stories/sessions/{session_id}/repeat-clue` — deterministic clue replay without rerolling
 - `POST /api/stories/sessions/{session_id}/next|pause|resume|stop` — manual page turn, pause, resume, quiet stop
+
+
+## Conversation (`P4.1`)
+
+Explicit mic activation (`listening: false` by default), visible listening indicator, mute control, zero passive listening, zero default transcript persistence on disk, session-scoped event/client isolation (`403` to other clients), stale reply rejection (`409 stale_reply`), and Performer-routed expressive replies.
+
+- `GET /api/conversation/providers` — list pluggable providers (`deterministic_local`, `external_agent`)
+- `POST /api/conversation/sessions` — create session (`provider_id`, `on_provider_error`: `quiet_exit` default or `local_fallback`)
+- `GET /api/conversation/sessions/{session_id}` — inspect owned session state & last turn latency
+- `POST /api/conversation/sessions/{session_id}/mic` — explicit `{listening, muted}` toggle
+- `POST /api/conversation/sessions/{session_id}/utterance` — submit explicit utterance (`ignored_silence` on empty text)
+- `POST /api/conversation/sessions/{session_id}/reply` — external client reply for active `turn_id` and `expected_epoch`
+- `POST /api/conversation/sessions/{session_id}/close` — close session and clear ephemeral state
