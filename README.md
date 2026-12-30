@@ -17,7 +17,7 @@ flowchart TD
     Engine --> Robot["Microduck onboard services"]
 ```
 
-The service must work without LifeOS, cloud access or a language model. An external client can supply goals, stories and conversation through the same authenticated API. A host app can embed or launch the PWA. Pato validates inputs, runs scripts, reports progress and handles cancellation.
+The service must work without LifeOS, cloud access or a language model. An optional external agent can maintain a character’s identity and memory, adapt a story and direct a live session through the authenticated API. Other authorized clients can request missions directly. Pato isolates session events, arbitrates competing commands and rejects late replies after cancellation. Manual stop remains available even when a client fails. A host app can embed or launch the PWA. Pato validates inputs, runs scripts, reports progress and handles cancellation.
 
 | Target | What it can demonstrate |
 | --- | --- |
