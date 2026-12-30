@@ -44,7 +44,7 @@ The [use-case catalogue](https://github.com/imanoliri/Pato/issues/2) tracks prio
 
 | Epic | Demonstration | Status |
 | --- | --- | --- |
-| [P0 · Discovery](https://github.com/imanoliri/Pato/issues/4) | Published upstream evidence and simulator probe | Track C |
+| [P0 · Discovery](https://github.com/imanoliri/Pato/issues/4) | Published upstream evidence and simulator probe | [Capability matrix](docs/discovery/capability-matrix.md) & [upstream audit](docs/discovery/upstream-audit.md) published (`#16`); simulator probe next |
 | [P1 · Virtual Pato](https://github.com/imanoliri/Pato/issues/3) | Speak, gesture and stop in the phone PWA | Virtual implemented (`#10`, `#11`) |
 | [P2 · Performer](https://github.com/imanoliri/Pato/issues/5) | Replay a timed scene without a connected client | Virtual implemented (`#12`) |
 | [P3 · Storyteller](https://github.com/imanoliri/Pato/issues/7) | Choose either ending of a dragon story | Virtual implemented (`#13`) |
