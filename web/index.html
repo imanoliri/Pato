@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c453b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pato">
+  <title>Pato — Virtual Duck</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icons/pato.svg">
+  <link rel="apple-touch-icon" href="/icons/pato-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/icons/pato.svg" alt="" class="brand-icon" width="32" height="32">
+      <div>
+        <div class="brand-title">Pato</div>
+        <div class="badges">
+          <span id="target-badge" class="pill pill-virtual">Target: Virtual</span>
+          <span id="conn-pill" class="pill pill-connecting">Connecting…</span>
+        </div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a id="standalone-link" class="btn-ghost embed-only" href="/" target="_blank" rel="noopener">Open</a>
+      <button id="stop-btn" type="button" class="btn-stop" aria-label="Stop immediately">STOP</button>
+    </div>
+  </header>
+
+  <div id="offline-banner" class="banner banner-offline" role="status" hidden>
+    Offline — commands are not queued or replayed on reconnect.
+  </div>
+
+  <div id="audio-banner" class="banner banner-audio">
+    <span>Tap to enable browser speech &amp; duck sounds.</span>
+    <button id="enable-audio-btn" type="button" class="btn-small">Enable Sound</button>
+  </div>
+
+  <main class="container">
+    <section class="stage-card" aria-label="Virtual Pato Stage">
+      <div id="duck-stage" class="duck-stage" data-gesture="idle" data-expression="calm"></div>
+      <div class="stage-meta">
+        <span id="gesture-label" class="meta-chip">gesture: idle</span>
+        <span id="expression-label" class="meta-chip">mood: calm</span>
+        <span id="epoch-label" class="meta-chip">epoch: —</span>
+      </div>
+      <p id="speech-bubble" class="speech-bubble" aria-live="polite">Tap “Hello Pato” to wake me up!</p>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Pato modes">
+      <button class="tab active" role="tab" aria-selected="true" data-tab="home">Home</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="perform">Perform</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="story">Story</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="talk">Talk</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="play">Play</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="diag">Diagnostics</button>
+    </nav>
+
+    <section id="panel-home" class="panel active" role="tabpanel">
+      <div class="control-row">
+        <button id="hello-btn" type="button" class="btn-primary btn-large">Hello Pato</button>
+        <button id="test-quack-btn" type="button" class="btn-secondary">Quack</button>
+      </div>
+      <p class="hint">
+        Runs locally on the <strong>virtual</strong> target. No hardware, cloud, or LLM required.
+        Simulated and physical Microduck targets remain explicitly marked unavailable until discovery completes.
+      </p>
+      <div class="field-group">
+        <label for="hello-text">Custom greeting</label>
+        <input id="hello-text" type="text" maxlength="200" value="Quack! Hello, I am Pato. Ready to play!">
+      </div>
+      <div class="status-line">
+        <span>Active mission:</span>
+        <strong id="mission-status">idle</strong>
+      </div>
+    </section>
+
+    <section id="panel-perform" class="panel" role="tabpanel" hidden>
+      <h2>Performer</h2>
+      <p class="hint">Timed, validated script playback (speech, gestures, sound, waits, cues) arrives in P2.1.</p>
+    </section>
+
+    <section id="panel-story" class="panel" role="tabpanel" hidden>
+      <h2>Storyteller</h2>
+      <p class="hint">Chaptered branching stories with voice roles and parent cue controls arrive in P3.1.</p>
+    </section>
+
+    <section id="panel-talk" class="panel" role="tabpanel" hidden>
+      <h2>Conversation</h2>
+      <p class="hint">Explicit mic activation and session-scoped pluggable voice routing arrive in P4.1.</p>
+    </section>
+
+    <section id="panel-play" class="panel" role="tabpanel" hidden>
+      <h2>Playground</h2>
+      <p class="hint">Reusable invitation, clue, offline action, hint, and finish flows arrive in P5.1.</p>
+    </section>
+
+    <section id="panel-diag" class="panel" role="tabpanel" hidden>
+      <h2>Diagnostics &amp; Capabilities</h2>
+      <div class="diag-grid">
+        <div class="diag-box">
+          <h3>Evidence Class</h3>
+          <p id="diag-evidence">loading…</p>
+        </div>
+        <div class="diag-box">
+          <h3>Audio State</h3>
+          <p id="diag-audio">locked (awaiting tap)</p>
+        </div>
+      </div>
+
+      <h3>Client Token</h3>
+      <form id="token-form" class="token-form">
+        <input id="token-input" type="password" autocomplete="off" placeholder="Optional bearer token override">
+        <button type="submit" class="btn-small">Use Token</button>
+      </form>
+
+      <h3>Capabilities</h3>
+      <div id="caps-list" class="caps-list"></div>
+
+      <h3>Recent Events</h3>
+      <ul id="event-log" class="event-log"></ul>
+    </section>
+  </main>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
