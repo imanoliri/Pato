@@ -4,6 +4,7 @@ import { PatoAPI } from "./api.js";
 import { VirtualDuck } from "./duck.js";
 import { SpeechController } from "./speech.js";
 import { initPerformerPanel, initPlayPanel, initStoryPanel, initTalkPanel } from "./panels.js";
+import { initExplorePanel } from "./explorer_companion.js";
 
 const params = new URLSearchParams(window.location.search);
 const isEmbed = params.get("embed") === "1";
@@ -91,6 +92,7 @@ function handleServerEvent(ev) {
   if (typeof storyPanel !== "undefined") storyPanel.onEvent(ev);
   if (typeof talkPanel !== "undefined") talkPanel.onEvent(ev);
   if (typeof playPanel !== "undefined") playPanel.onEvent(ev);
+  if (typeof explorePanel !== "undefined") explorePanel.onEvent(ev);
   const payload = ev.payload || {};
 
   if (ev.type === "system.stopped" || ev.type === "mission.stopped" || ev.type === "mission.cancelled") {
@@ -148,13 +150,18 @@ const performerPanel = initPerformerPanel({ api, speech });
 const storyPanel = initStoryPanel({ api, speech, duck, speechBubble: els.speechBubble });
 const talkPanel = initTalkPanel({ api, speech, duck });
 const playPanel = initPlayPanel({ api, speech });
+const explorePanel = initExplorePanel({ api, duck, speechBubble: els.speechBubble });
 
 async function refreshCapabilities() {
   try {
     const caps = await api.getCapabilities();
     const target = caps.target || "virtual";
     els.targetBadge.textContent = `Target: ${target.charAt(0).toUpperCase()}${target.slice(1)}`;
-    els.diagEvidence.textContent = `${caps.evidence_class || target} (simulated/physical not verified)`;
+    const evClass = caps.evidence_class || target;
+    els.diagEvidence.textContent =
+      evClass === "physical"
+        ? "physical (hardware)"
+        : `${evClass} (physical hardware not verified)`;
     updateEpoch(caps.stop_epoch);
     els.capsList.innerHTML = "";
     Object.entries(caps.capabilities || {}).forEach(([name, info]) => {
@@ -287,6 +294,7 @@ if ("serviceWorker" in navigator) {
       performerPanel.refresh();
       storyPanel.refresh();
       playPanel.refresh();
+      explorePanel.refresh();
     } else {
       setConnectionUI("offline");
       els.speechBubble.textContent = "Paste a client token in Diagnostics to connect.";

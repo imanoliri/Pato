@@ -170,6 +170,18 @@ export class PatoAPI {
       "playground.resumed",
       "playground.finished",
       "playground.abandoned",
+      "explorer.map.saved",
+      "explorer.destination.updated",
+      "explorer.route.planned",
+      "explorer.route.replanned",
+      "explorer.obstacle.detected",
+      "explorer.obstacle.updated",
+      "explorer.pose.updated",
+      "explorer.relocalized",
+      "explorer.localization.lost",
+      "explorer.safety.interrupted",
+      "explorer.teleop.watchdog_stop",
+      "explorer.arrived",
     ].forEach((type) => es.addEventListener(type, handle));
 
     es.onerror = () => {

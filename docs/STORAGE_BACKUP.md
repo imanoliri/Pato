@@ -13,6 +13,8 @@ Pato keeps all runtime state outside the Git checkout in `$PATO_DATA_DIR` (defau
 | `stories/` | Private imported Storyteller stories | `0700` dir |
 | `activities/` | Private imported Playground activities | `0700` dir |
 | `media/` | Private local media assets | `0700` dir |
+| `maps/` | Private Explorer occupancy maps & destination overlays (`pato.map.v1`) | `0700` dir |
+| `state/explorer.json` | Last pose, active map & localization state (routes never replayed on boot) | `0600` |
 
 ## Verified Backup
 

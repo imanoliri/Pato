@@ -42,6 +42,7 @@ class ArbitrationManager:
         self._missions: dict[str, dict[str, Any]] = {}
         self._active_mission_id: str | None = None
         self._cancel_hooks: dict[str, Callable[[str], None]] = {}
+        self._stop_listeners: list[Callable[[str], None]] = []
         self._workers: dict[str, threading.Thread] = {}
         self._stop_epoch = 0
         self._boot_reconcile()
@@ -217,6 +218,10 @@ class ArbitrationManager:
         with self._lock:
             self._cancel_hooks[mission_id] = hook
 
+    def register_stop_listener(self, fn: Callable[[str], None]) -> None:
+        with self._lock:
+            self._stop_listeners.append(fn)
+
     def register_worker(self, mission_id: str, thread: threading.Thread) -> None:
         with self._lock:
             self._workers[mission_id] = thread
@@ -369,6 +374,7 @@ class ArbitrationManager:
                     stopped_mission = dict(mission)
             self._active_mission_id = None
             hooks = list(self._cancel_hooks.values())
+            stop_listeners = list(self._stop_listeners)
             self._cancel_hooks.clear()
             self._workers.clear()
             self._persist_missions()
@@ -376,6 +382,11 @@ class ArbitrationManager:
         for hook in hooks:
             try:
                 hook(reason)
+            except Exception:
+                pass
+        for listener in stop_listeners:
+            try:
+                listener(reason)
             except Exception:
                 pass
         adapter_res = self.adapter.stop()

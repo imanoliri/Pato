@@ -126,3 +126,20 @@ python3 -m pato serve --target simulator --sim-endpoint 127.0.0.1:7801
 `PATO_SIM_ENDPOINT` may be used instead of `--sim-endpoint`. When neither is set, `--target simulator` remains an explicit `unavailable` stub.
 
 - `GET /api/simulator/telemetry` (authenticated) — returns live `sim_time`, `trunk_z`, `imu`, 15 `joints`, summarized 8×8 VL53L5CX `tof` stats (`valid_zones`, `no_target_zones`, `min_distance_m`, `max_distance_m`), and `slow_sensors` marked `mocked: true`. Returns `503 simulator_unavailable` when no simulator endpoint is active.
+
+## Explorer (`pato.map.v1`, P6)
+
+Requires scope `navigate` (or `admin`). Works independently of `conversation` or any LLM. `camera.supported` remains `false` on virtual and `duck-body`-only targets; `automatic_docking` remains `unavailable`.
+
+- `GET /api/explorer/state` — active map, pose, localization confidence, obstacles, route, synthetic ToF rays, recent physics samples
+- `GET /api/explorer/maps` & `GET /api/explorer/maps/{map_id}` — list or read built-in synthetic and private maps
+- `POST /api/explorer/maps` / `POST /api/explorer/maps/import` — validate and save `pato.map.v1` into `$PATO_DATA_DIR/maps/`
+- `POST /api/explorer/maps/{map_id}/select` — switch active map and reset to `home`
+- `POST /api/explorer/maps/{map_id}/destinations` & `DELETE /api/explorer/maps/{map_id}/destinations/{dest_id}` — manage named destinations on free `.` cells
+- `GET /api/explorer/camera/status` & `GET /api/explorer/camera/frame` — honest camera status + synthetic ToF rays (+ live MuJoCo `tof` when active)
+- `POST /api/explorer/relocalize` — markerless 2-stop geometric relocalization (`off_map` refusal on blocked/out-of-bounds pose)
+- `POST /api/explorer/plan` — A* route preview avoiding `#`, `X` (`>=2 cm` threshold no-go), `C` (cliff), and dynamic obstacles
+- `POST /api/explorer/navigate` — verified destination navigation (`409 localization_lost`, `422 route_unreachable`, `409 busy`, `409 stale_epoch`)
+- `POST /api/explorer/navigate/{mission_id}/heartbeat` — disconnect watchdog heartbeat
+- `POST /api/explorer/teleop` — bounded manual control (`vx`, `vy`, `vyaw` clamped) with immediate autonomous override & deadman timer
+- `POST /api/explorer/sim/event` — synthetic obstacle/reposition/bump/loss/disconnect/pickup/fall injection (disabled `403` on `physical`)

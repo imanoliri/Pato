@@ -16,7 +16,7 @@ from typing import Any
 
 DEFAULT_MAX_TEXT_BYTES = 256 * 1024  # 256 KiB
 DEFAULT_MAX_MEDIA_BYTES = 2 * 1024 * 1024  # 2 MiB
-SUBDIRS = ("state", "scripts", "stories", "activities", "media")
+SUBDIRS = ("state", "scripts", "stories", "activities", "media", "maps")
 
 
 class StorageError(RuntimeError):

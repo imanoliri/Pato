@@ -620,3 +620,85 @@ textarea {
   from { transform: translateY(0px); }
   to { transform: translateY(-16px); }
 }
+
+/* Explorer & Companion UI */
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.explore-map-svg {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #f5f0e2;
+  display: block;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.map-legend .lg {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.lg-free { background: #fbf8ef; border: 1px solid #d4cab2; }
+.lg-wall { background: #2c3d37; }
+.lg-thresh { background: #b91c1c; }
+.lg-cliff { background: #6b21a8; }
+.lg-obs { background: #d97706; }
+.lg-route { background: #1d4ed8; }
+
+.teleop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(64px, 1fr));
+  gap: 6px;
+  max-width: 260px;
+  margin-top: 6px;
+}
+
+.btn-teleop-stop {
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+}
+
+.dock-card {
+  background: #f8f2e4;
+  border: 1px solid #d8c7a3;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dock-card h3 {
+  margin: 0;
+  color: #5c4300;
+}
+
+.dock-card p {
+  margin: 0;
+  font-size: 0.86rem;
+}
+

@@ -20,6 +20,7 @@ from .arbitration import ArbitrationError, ArbitrationManager
 from .auth import AuthManager, ClientIdentity
 from .conversation import ConversationManager
 from .events import EventBus, format_sse
+from .explorer import ExplorerEngine
 from .performer import PerformerEngine
 from .playground import PlaygroundEngine
 from .storyteller import StorytellerEngine
@@ -38,6 +39,11 @@ _CONV_ACTION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)/(mi
 _PG_ACTIVITY_RE = re.compile(r"^/api/playground/activities/([A-Za-z0-9_.-]+)$")
 _PG_SESSION_RE = re.compile(r"^/api/playground/sessions/([A-Za-z0-9_.-]+)$")
 _PG_ACTION_RE = re.compile(r"^/api/playground/sessions/([A-Za-z0-9_.-]+)/(repeat-clue|hint|advance|pause|resume|abandon)$")
+_EXP_MAP_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)$")
+_EXP_MAP_SELECT_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/select$")
+_EXP_MAP_DESTS_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/destinations$")
+_EXP_MAP_DEST_DEL_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/destinations/([A-Za-z0-9_.-]+)$")
+_EXP_NAV_HB_RE = re.compile(r"^/api/explorer/navigate/([A-Za-z0-9_.-]+)/heartbeat$")
 
 
 class PatoApp:
@@ -63,6 +69,7 @@ class PatoApp:
         self.storyteller = StorytellerEngine(self.store, self.performer, self.arbitration, self.event_bus)
         self.conversation = ConversationManager(self.performer, self.arbitration, self.event_bus)
         self.playground = PlaygroundEngine(self.store, self.storyteller, self.performer, self.arbitration, self.event_bus)
+        self.explorer = ExplorerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
         self.web_dir = (web_dir or (default_repo_root() / "web")).resolve()
         self.embed_origins = embed_origins or self._read_embed_origins()
         self.allow_local_ui_bootstrap = allow_local_ui_bootstrap and os.environ.get("PATO_REQUIRE_EXPLICIT_TOKEN") != "1"
@@ -421,6 +428,45 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(exc.status_code, exc.to_dict())
                 return
             self._send_json(HTTPStatus.OK, {"session": sess})
+            return
+
+        if path == "/api/explorer/state":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            self._send_json(HTTPStatus.OK, self.app.explorer.get_state())
+            return
+
+        if path == "/api/explorer/maps":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            self._send_json(HTTPStatus.OK, {"maps": self.app.explorer.list_maps()})
+            return
+
+        em_match = _EXP_MAP_RE.match(path)
+        if em_match and em_match.group(1) != "import":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                self._send_json(HTTPStatus.OK, {"map": self.app.explorer.get_map(em_match.group(1))})
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+            return
+
+        if path == "/api/explorer/camera/status":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            self._send_json(HTTPStatus.OK, self.app.explorer.get_camera_status())
+            return
+
+        if path == "/api/explorer/camera/frame":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            self._send_json(HTTPStatus.OK, self.app.explorer.get_camera_frame())
             return
 
         if path == "/api/events":
@@ -823,6 +869,177 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 return
             return
 
+        if path in ("/api/explorer/maps", "/api/explorer/maps/import"):
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                body = self._read_json_body()
+                map_obj = body.get("map") if isinstance(body.get("map"), dict) else body
+                saved = self.app.explorer.save_map(map_obj)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.CREATED, {"map": saved})
+            return
+
+        ems_match = _EXP_MAP_SELECT_RE.match(path)
+        if ems_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                state = self.app.explorer.select_map(ems_match.group(1))
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, state)
+            return
+
+        emd_match = _EXP_MAP_DESTS_RE.match(path)
+        if emd_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                body = self._read_json_body()
+                dest_obj = body.get("destination") if isinstance(body.get("destination"), dict) else body
+                updated = self.app.explorer.upsert_destination(emd_match.group(1), dest_obj)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"map": updated})
+            return
+
+        if path == "/api/explorer/relocalize":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                body = self._read_json_body()
+                res = self.app.explorer.relocalize(
+                    hint_x=body.get("x"),
+                    hint_y=body.get("y"),
+                    hint_yaw=body.get("yaw"),
+                    stops=int(body.get("stops", 2)),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/explorer/plan":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                body = self._read_json_body()
+                plan = self.app.explorer.plan_route(
+                    destination_id=body.get("destination_id"),
+                    target_x=body.get("target_x"),
+                    target_y=body.get("target_y"),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, plan)
+            return
+
+        if path == "/api/explorer/navigate":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                body = self._read_json_body()
+                mission = self.app.explorer.navigate(
+                    client_id=identity.client_id,
+                    destination_id=body.get("destination_id"),
+                    target_x=body.get("target_x"),
+                    target_y=body.get("target_y"),
+                    session_id=body.get("session_id"),
+                    expected_epoch=body.get("expected_epoch"),
+                    timeout_ms=int(body.get("timeout_ms", 15000)),
+                    step_interval_ms=int(body.get("step_interval_ms", 60)),
+                    heartbeat_timeout_ms=int(body["heartbeat_timeout_ms"]) if body.get("heartbeat_timeout_ms") is not None else None,
+                    max_replans=int(body.get("max_replans", 3)),
+                    is_return_home=bool(body.get("is_return_home", False)),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.ACCEPTED, {"mission": mission})
+            return
+
+        ehb_match = _EXP_NAV_HB_RE.match(path)
+        if ehb_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                res = self.app.explorer.heartbeat(ehb_match.group(1), identity.client_id)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/explorer/teleop":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                body = self._read_json_body()
+                res = self.app.explorer.manual_teleop(
+                    client_id=identity.client_id,
+                    vx=body.get("vx", 0.0),
+                    vy=body.get("vy", 0.0),
+                    vyaw=body.get("vyaw", 0.0),
+                    duration_ms=body.get("duration_ms", 300),
+                    deadman_ms=body.get("deadman_ms", 500),
+                    expected_epoch=body.get("expected_epoch"),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/explorer/sim/event":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                body = self._read_json_body()
+                res = self.app.explorer.inject_sim_event(str(body.get("event") or ""), body)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "message": f"Unknown API endpoint: {path}"})
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        del_dest = _EXP_MAP_DEST_DEL_RE.match(path)
+        if del_dest:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "navigate"):
+                return
+            try:
+                updated = self.app.explorer.delete_destination(del_dest.group(1), del_dest.group(2))
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"map": updated})
+            return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "message": f"Unknown API endpoint: {path}"})
 
     def _handle_sse(self, identity: ClientIdentity, query: dict[str, list[str]]) -> None:

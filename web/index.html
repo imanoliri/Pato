@@ -56,6 +56,7 @@
       <button class="tab" role="tab" aria-selected="false" data-tab="story">Story</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="talk">Talk</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="play">Play</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="explore">Explore</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="diag">Diagnostics</button>
     </nav>
 
@@ -197,6 +198,91 @@
         <p id="play-hint-text"></p>
       </div>
       <p class="hint">Zero personal profiles stored. Rapid or duplicate taps are safely deduplicated.</p>
+    </section>
+
+    <section id="panel-explore" class="panel" role="tabpanel" hidden>
+      <div class="section-head">
+        <h2>Explorer</h2>
+        <span id="explore-evidence-badge" class="cap-mode cap-virtual">virtual</span>
+      </div>
+      <div class="field-group">
+        <label for="explore-map-select">Map (synthetic or private)</label>
+        <select id="explore-map-select"></select>
+      </div>
+      <div class="map-wrap">
+        <svg id="explore-map-svg" class="explore-map-svg" viewBox="0 0 320 240" role="img" aria-label="Occupancy map with pose and route"></svg>
+        <div class="map-legend">
+          <span><i class="lg lg-free"></i>Free</span>
+          <span><i class="lg lg-wall"></i>Wall</span>
+          <span><i class="lg lg-thresh"></i>&ge;2 cm no-go</span>
+          <span><i class="lg lg-cliff"></i>Cliff</span>
+          <span><i class="lg lg-obs"></i>Obstacle</span>
+          <span><i class="lg lg-route"></i>Route</span>
+        </div>
+      </div>
+      <div class="diag-grid">
+        <div class="diag-box">
+          <h3>Pose</h3>
+          <p id="explore-pose-label">x=0.63 y=0.63</p>
+        </div>
+        <div class="diag-box">
+          <h3>Localization</h3>
+          <p id="explore-loc-label">localized (94%)</p>
+        </div>
+        <div class="diag-box">
+          <h3>Route Status</h3>
+          <p id="explore-route-label">idle</p>
+        </div>
+        <div class="diag-box">
+          <h3>Camera / ToF</h3>
+          <p id="explore-camera-label">Camera: unavailable</p>
+        </div>
+      </div>
+      <div class="field-group">
+        <label for="explore-dest-select">Named destination</label>
+        <select id="explore-dest-select"></select>
+      </div>
+      <div class="control-row">
+        <button id="explore-goto-btn" type="button" class="btn-primary">Go To</button>
+        <button id="explore-home-btn" type="button" class="btn-secondary">Return Home</button>
+        <button id="explore-cancel-btn" type="button" class="btn-small">Cancel</button>
+      </div>
+      <div class="control-row">
+        <button id="explore-reloc-btn" type="button" class="btn-small">Relocalize (2-Stop)</button>
+        <button id="explore-lost-btn" type="button" class="btn-small">Simulate Lost</button>
+        <button id="explore-obs-btn" type="button" class="btn-small">Inject Obstacle</button>
+        <button id="explore-clear-obs-btn" type="button" class="btn-small">Clear Obstacles</button>
+      </div>
+      <div>
+        <h3>Manual Control (Bounded Override)</h3>
+        <div class="teleop-grid">
+          <span></span>
+          <button id="teleop-fwd-btn" type="button" class="btn-small">Forward</button>
+          <span></span>
+          <button id="teleop-left-btn" type="button" class="btn-small">Left</button>
+          <button id="teleop-stop-btn" type="button" class="btn-stop btn-teleop-stop">Stop</button>
+          <button id="teleop-right-btn" type="button" class="btn-small">Right</button>
+          <span></span>
+          <button id="teleop-back-btn" type="button" class="btn-small">Back</button>
+          <span></span>
+        </div>
+      </div>
+      <details class="import-drawer">
+        <summary>Add destination or import validated map JSON</summary>
+        <div class="field-group">
+          <label for="explore-new-dest-name">Destination name</label>
+          <input id="explore-new-dest-name" type="text" placeholder="Sunlit Corner">
+          <div class="control-row">
+            <input id="explore-new-dest-x" type="text" placeholder="x (m), e.g. 2.125">
+            <input id="explore-new-dest-y" type="text" placeholder="y (m), e.g. 1.125">
+          </div>
+          <button id="explore-add-dest-btn" type="button" class="btn-small">Save Destination</button>
+          <label for="explore-map-json">Validated map JSON (pato.map.v1)</label>
+          <textarea id="explore-map-json" rows="4" placeholder='{"schema_version":"pato.map.v1",...}'></textarea>
+          <button id="explore-import-map-btn" type="button" class="btn-small">Import Map</button>
+        </div>
+      </details>
+      <p id="explore-note" class="hint">Return Home is a named destination only; charging and automatic docking remain unavailable until physically validated (#8).</p>
     </section>
 
     <section id="panel-diag" class="panel" role="tabpanel" hidden>
