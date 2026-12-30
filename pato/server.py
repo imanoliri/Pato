@@ -1,0 +1,483 @@
+"""Standalone local HTTP + SSE server for Pato."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import queue
+import re
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from . import __version__
+from .adapters import TargetAdapter, build_adapter
+from .arbitration import ArbitrationError, ArbitrationManager
+from .auth import AuthManager, ClientIdentity
+from .events import EventBus, format_sse
+from .storage import PrivateStore, default_repo_root, utc_now_iso
+
+MAX_REQUEST_BODY_BYTES = 512 * 1024  # 512 KiB
+_MISSION_RE = re.compile(r"^/api/missions/([A-Za-z0-9_.-]+)$")
+_MISSION_CANCEL_RE = re.compile(r"^/api/missions/([A-Za-z0-9_.-]+)/cancel$")
+
+
+class PatoApp:
+    """Wires Pato core components together without any external service dependency."""
+
+    def __init__(
+        self,
+        *,
+        data_dir: Path | str | None = None,
+        target: str = "virtual",
+        web_dir: Path | None = None,
+        allow_in_repo_data_dir: bool = False,
+        embed_origins: list[str] | None = None,
+        allow_local_ui_bootstrap: bool = True,
+    ) -> None:
+        self.store = PrivateStore(data_dir=data_dir, allow_in_repo=allow_in_repo_data_dir)
+        self.auth = AuthManager(self.store)
+        self.adapter: TargetAdapter = build_adapter(target)
+        self.event_bus = EventBus()
+        self.arbitration = ArbitrationManager(self.store, self.event_bus, self.adapter)
+        self.web_dir = (web_dir or (default_repo_root() / "web")).resolve()
+        self.embed_origins = embed_origins or self._read_embed_origins()
+        self.allow_local_ui_bootstrap = allow_local_ui_bootstrap and os.environ.get("PATO_REQUIRE_EXPLICIT_TOKEN") != "1"
+        self.shutdown_event = threading.Event()
+
+    @staticmethod
+    def _read_embed_origins() -> list[str]:
+        raw = os.environ.get("PATO_EMBED_ORIGINS", "").strip()
+        if not raw:
+            return []
+        return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+class PatoHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, server_address: tuple[str, int], app: PatoApp) -> None:
+        self.app = app
+        super().__init__(server_address, PatoRequestHandler)
+
+    def shutdown(self) -> None:
+        self.app.shutdown_event.set()
+        super().shutdown()
+
+
+class PatoRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        if os.environ.get("PATO_QUIET") == "1":
+            return
+        super().log_message(format, *args)
+
+    @property
+    def app(self) -> PatoApp:
+        return self.server.app  # type: ignore[attr-defined]
+
+    def _frame_ancestors_csp(self) -> str:
+        origins = ["'self'", *self.app.embed_origins]
+        return f"frame-ancestors {' '.join(origins)}"
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        body = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", self._frame_ancestors_csp())
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_json_body(self) -> dict[str, Any]:
+        raw_len = self.headers.get("Content-Length")
+        if not raw_len:
+            return {}
+        try:
+            length = int(raw_len)
+        except ValueError:
+            raise ArbitrationError(400, "invalid_body", "Invalid Content-Length header.")
+        if length < 0 or length > MAX_REQUEST_BODY_BYTES:
+            raise ArbitrationError(413, "payload_too_large", "Request body exceeds maximum allowed size.")
+        if length == 0:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ArbitrationError(400, "invalid_json", "Request body must be valid JSON.") from exc
+        if not isinstance(parsed, dict):
+            raise ArbitrationError(400, "invalid_json", "Request body must be a JSON object.")
+        return parsed
+
+    def _authenticate(self, *, allow_query: bool = False, query: dict[str, list[str]] | None = None) -> ClientIdentity | None:
+        q_token = None
+        if allow_query and query:
+            vals = query.get("token")
+            if vals:
+                q_token = vals[0]
+        candidate = self.app.auth.extract_token_from_headers(
+            self.headers.get("Authorization"),
+            self.headers.get("X-Pato-Token"),
+            q_token,
+            allow_query=allow_query,
+        )
+        identity = self.app.auth.authenticate(candidate)
+        if identity is None:
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized", "message": "Valid bearer token required."})
+            return None
+        return identity
+
+    def _require_scope(self, identity: ClientIdentity, scope: str) -> bool:
+        if identity.has_scope(scope):
+            return True
+        self._send_json(
+            HTTPStatus.FORBIDDEN,
+            {"error": "forbidden", "message": f"Missing required scope: {scope}"},
+        )
+        return False
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Allow", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+
+        if path == "/api/health":
+            state = self.app.arbitration.current_state()
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "service": "pato",
+                    "version": __version__,
+                    "ts": utc_now_iso(),
+                    "target": state["target"],
+                    "mode": state["mode"],
+                    "stop_epoch": state["stop_epoch"],
+                    "busy": state["busy"],
+                    "standalone": True,
+                    "requires_llm": False,
+                    "requires_cloud": False,
+                },
+            )
+            return
+
+        if path == "/api/capabilities":
+            caps = self.app.adapter.describe_capabilities()
+            caps["stop_epoch"] = self.app.arbitration.stop_epoch
+            caps["version"] = __version__
+            self._send_json(HTTPStatus.OK, caps)
+            return
+
+        if path == "/api/ui/bootstrap":
+            if not self.app.allow_local_ui_bootstrap:
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "bootstrap_disabled", "message": "Explicit token required."})
+                return
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "token": self.app.auth.get_local_ui_token(),
+                    "client_id": "local-ui",
+                    "target": self.app.adapter.target_id,
+                    "mode": self.app.adapter.target_mode,
+                    "stop_epoch": self.app.arbitration.stop_epoch,
+                },
+            )
+            return
+
+        if path == "/api/auth/session":
+            identity = self._authenticate()
+            if not identity:
+                return
+            self._send_json(HTTPStatus.OK, identity.to_public_dict())
+            return
+
+        if path == "/api/storage/status":
+            identity = self._authenticate()
+            if not identity:
+                return
+            self._send_json(HTTPStatus.OK, self.app.store.status())
+            return
+
+        if path == "/api/state":
+            identity = self._authenticate()
+            if not identity:
+                return
+            self._send_json(HTTPStatus.OK, self.app.arbitration.current_state())
+            return
+
+        if path == "/api/missions":
+            identity = self._authenticate()
+            if not identity:
+                return
+            limit = 25
+            if "limit" in query:
+                try:
+                    limit = int(query["limit"][0])
+                except ValueError:
+                    limit = 25
+            missions = self.app.arbitration.list_missions(
+                client_id=identity.client_id,
+                is_admin=identity.is_admin,
+                limit=limit,
+            )
+            self._send_json(HTTPStatus.OK, {"missions": missions, "stop_epoch": self.app.arbitration.stop_epoch})
+            return
+
+        m_match = _MISSION_RE.match(path)
+        if m_match:
+            identity = self._authenticate()
+            if not identity:
+                return
+            try:
+                mission = self.app.arbitration.get_mission(
+                    m_match.group(1),
+                    client_id=identity.client_id,
+                    is_admin=identity.is_admin,
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"mission": mission})
+            return
+
+        if path == "/api/events/recent":
+            identity = self._authenticate()
+            if not identity:
+                return
+            session_filter = query.get("session_id", [None])[0]
+            events = self.app.event_bus.recent_for_client(
+                client_id=identity.client_id,
+                is_admin=identity.is_admin,
+                session_id=session_filter,
+            )
+            self._send_json(HTTPStatus.OK, {"events": events, "stop_epoch": self.app.arbitration.stop_epoch})
+            return
+
+        if path == "/api/events":
+            identity = self._authenticate(allow_query=True, query=query)
+            if not identity:
+                return
+            self._handle_sse(identity, query)
+            return
+
+        if path.startswith("/api/"):
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "message": f"Unknown API endpoint: {path}"})
+            return
+
+        self._serve_static(path)
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/stop":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "stop"):
+                return
+            try:
+                body = self._read_json_body()
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            reason = str(body.get("reason") or "manual_stop")[:120]
+            res = self.app.arbitration.stop_all(actor_client_id=identity.client_id, reason=reason)
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/missions/hello":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            try:
+                body = self._read_json_body()
+                mission = self.app.arbitration.start_hello_pato(
+                    client_id=identity.client_id,
+                    session_id=body.get("session_id"),
+                    text=body.get("text"),
+                    gesture=str(body.get("gesture") or "wave"),
+                    expression=str(body.get("expression") or "happy"),
+                    duration_ms=int(body.get("duration_ms", 2400)),
+                    timeout_ms=int(body.get("timeout_ms", 10000)),
+                    expected_epoch=body.get("expected_epoch"),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.ACCEPTED, {"mission": mission})
+            return
+
+        c_match = _MISSION_CANCEL_RE.match(path)
+        if c_match:
+            identity = self._authenticate()
+            if not identity:
+                return
+            try:
+                body = self._read_json_body()
+                mission = self.app.arbitration.cancel_mission(
+                    c_match.group(1),
+                    client_id=identity.client_id,
+                    is_admin=identity.is_admin,
+                    reason=str(body.get("reason") or "client_cancel")[:120],
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"mission": mission})
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "message": f"Unknown API endpoint: {path}"})
+
+    def _handle_sse(self, identity: ClientIdentity, query: dict[str, list[str]]) -> None:
+        session_filter = query.get("session_id", [None])[0]
+        last_event_id_raw = self.headers.get("Last-Event-ID") or query.get("last_event_id", ["0"])[0]
+        try:
+            last_seq = max(0, int(last_event_id_raw))
+        except (TypeError, ValueError):
+            last_seq = 0
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+
+        sub = self.app.event_bus.subscribe(
+            client_id=identity.client_id,
+            is_admin=identity.is_admin,
+            session_id=session_filter,
+        )
+        try:
+            hello = {
+                "seq": 0,
+                "event_id": "evt-connected",
+                "ts": utc_now_iso(),
+                "type": "connection.ready",
+                "visibility": "session",
+                "client_id": identity.client_id,
+                "session_id": session_filter,
+                "mission_id": None,
+                "epoch": self.app.arbitration.stop_epoch,
+                "payload": {
+                    "target": self.app.adapter.target_id,
+                    "mode": self.app.adapter.target_mode,
+                    "stop_epoch": self.app.arbitration.stop_epoch,
+                    "command_replay": False,
+                },
+            }
+            self.wfile.write(format_sse(hello))
+            if last_seq > 0:
+                for ev in self.app.event_bus.history_since(
+                    last_seq,
+                    client_id=identity.client_id,
+                    is_admin=identity.is_admin,
+                    session_id=session_filter,
+                ):
+                    self.wfile.write(format_sse(ev))
+            self.wfile.flush()
+
+            idle_ticks = 0
+            while not self.app.shutdown_event.is_set():
+                try:
+                    event = sub.queue.get(timeout=0.5)
+                    self.wfile.write(format_sse(event))
+                    self.wfile.flush()
+                    idle_ticks = 0
+                except queue.Empty:
+                    idle_ticks += 1
+                    if idle_ticks >= 20:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                        idle_ticks = 0
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            self.app.event_bus.unsubscribe(sub)
+            self.close_connection = True
+
+    def _serve_static(self, path: str) -> None:
+        if not self.app.web_dir.exists():
+            self._send_placeholder_html()
+            return
+        rel = "index.html" if path in ("", "/") else path.lstrip("/")
+        if ".." in Path(rel).parts:
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden", "message": "Invalid path."})
+            return
+        target = (self.app.web_dir / rel).resolve()
+        try:
+            target.relative_to(self.app.web_dir)
+        except ValueError:
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden", "message": "Invalid path."})
+            return
+        if not target.is_file():
+            index = self.app.web_dir / "index.html"
+            if path in ("", "/") and not index.exists():
+                self._send_placeholder_html()
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "message": f"Asset not found: {path}"})
+            return
+        data = target.read_bytes()
+        ctype, _ = mimetypes.guess_type(str(target))
+        if target.suffix == ".webmanifest":
+            ctype = "application/manifest+json"
+        elif target.suffix == ".js":
+            ctype = "application/javascript"
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", f"{ctype or 'application/octet-stream'}; charset=utf-8" if (ctype or "").startswith(("text/", "application/javascript", "application/json", "application/manifest")) else (ctype or "application/octet-stream"))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Security-Policy", self._frame_ancestors_csp())
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if target.name == "sw.js":
+            self.send_header("Service-Worker-Allowed", "/")
+            self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_placeholder_html(self) -> None:
+        html = (
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            "<title>Pato Service</title></head>"
+            "<body><h1>Pato local service is running</h1>"
+            "<p>Check <a href='/api/health'>/api/health</a> and "
+            "<a href='/api/capabilities'>/api/capabilities</a>.</p></body></html>\n"
+        ).encode("utf-8")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(html)))
+        self.send_header("Content-Security-Policy", self._frame_ancestors_csp())
+        self.end_headers()
+        self.wfile.write(html)
+
+
+def create_server(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    data_dir: Path | str | None = None,
+    target: str = "virtual",
+    allow_in_repo_data_dir: bool = False,
+) -> PatoHTTPServer:
+    app = PatoApp(
+        data_dir=data_dir,
+        target=target,
+        allow_in_repo_data_dir=allow_in_repo_data_dir,
+    )
+    return PatoHTTPServer((host, port), app)

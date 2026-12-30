@@ -1,0 +1,27 @@
+# Pato Architecture
+
+Pato is a standalone, open-source local service implemented with Python `>=3.12` standard library modules and a zero-build browser PWA.
+
+## Boundaries
+
+- **No Mandatory External Runtime:** Pato runs without cloud access, an external orchestrator, or an LLM.
+- **Agent-Agnostic API:** Optional external clients (character agents, household automations, or third-party scripts) authenticate with scoped tokens and talk to one shared HTTP + SSE contract.
+- **Single-Output Arbitration:** `ArbitrationManager` grants output ownership to one active mission at a time and returns `409 busy` to competing clients.
+- **AI-Independent Stop & Monotonic Epoch:** `POST /api/stop` always increments `stop_epoch`, interrupts active work immediately, and rejects stale commands (`409 stale_epoch`).
+- **Zero Stale Replay on Restart or Reconnect:** On startup, any mission left in `running`/`paused`/`waiting_cue` is reconciled to `interrupted` (`service_restart_no_replay`). Reconnects never replay queued commands.
+- **Target Adapters & Evidence Discipline:**
+  - `virtual` — browser animation, Web SpeechSynthesis, Web Audio cues (active default).
+  - `simulator` — physics simulator adapter stub (`unavailable` until wired by discovery track).
+  - `physical` — physical Microduck adapter stub (`unavailable` until wired by discovery track).
+
+## Module Layout
+
+| Module | Responsibility |
+| --- | --- |
+| `pato/storage.py` | `$PATO_DATA_DIR` layout outside Git, `0600`/`0700` atomic writes, verified backup/restore |
+| `pato/auth.py` | Constant-time scoped bearer token auth (`tokens.json`) |
+| `pato/adapters.py` | `TargetAdapter` contract, `VirtualAdapter`, unavailable stubs for simulator/physical |
+| `pato/events.py` | Thread-safe SSE `EventBus` with session isolation and non-replaying diagnostics buffer |
+| `pato/arbitration.py` | Single-output lock, `stop_epoch`, boot reconciliation, `hello_pato` mission runner |
+| `pato/server.py` | `ThreadingHTTPServer` HTTP JSON API, SSE stream, static PWA serving |
+| `pato/__main__.py` | CLI (`serve`, `backup`, `restore`, `tokens`) |
