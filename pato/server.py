@@ -21,6 +21,7 @@ from .auth import AuthManager, ClientIdentity
 from .conversation import ConversationManager
 from .events import EventBus, format_sse
 from .performer import PerformerEngine
+from .playground import PlaygroundEngine
 from .storyteller import StorytellerEngine
 from .storage import PrivateStore, default_repo_root, utc_now_iso
 
@@ -34,6 +35,9 @@ _STORY_SESSION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)$")
 _STORY_ACTION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)/(choose|repeat-clue|next|pause|resume|stop)$")
 _CONV_SESSION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)$")
 _CONV_ACTION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)/(mic|utterance|reply|close)$")
+_PG_ACTIVITY_RE = re.compile(r"^/api/playground/activities/([A-Za-z0-9_.-]+)$")
+_PG_SESSION_RE = re.compile(r"^/api/playground/sessions/([A-Za-z0-9_.-]+)$")
+_PG_ACTION_RE = re.compile(r"^/api/playground/sessions/([A-Za-z0-9_.-]+)/(repeat-clue|hint|advance|pause|resume|abandon)$")
 
 
 class PatoApp:
@@ -57,6 +61,7 @@ class PatoApp:
         self.performer = PerformerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
         self.storyteller = StorytellerEngine(self.store, self.performer, self.arbitration, self.event_bus)
         self.conversation = ConversationManager(self.performer, self.arbitration, self.event_bus)
+        self.playground = PlaygroundEngine(self.store, self.storyteller, self.performer, self.arbitration, self.event_bus)
         self.web_dir = (web_dir or (default_repo_root() / "web")).resolve()
         self.embed_origins = embed_origins or self._read_embed_origins()
         self.allow_local_ui_bootstrap = allow_local_ui_bootstrap and os.environ.get("PATO_REQUIRE_EXPLICIT_TOKEN") != "1"
@@ -355,6 +360,39 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 return
             try:
                 sess = self.app.conversation.get_session(cs_match.group(1), client_id=identity.client_id, is_admin=identity.is_admin)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"session": sess})
+            return
+
+        if path == "/api/playground/activities":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "playground"):
+                return
+            self._send_json(HTTPStatus.OK, {"activities": self.app.playground.list_activities()})
+            return
+
+        pga_match = _PG_ACTIVITY_RE.match(path)
+        if pga_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "playground"):
+                return
+            try:
+                act = self.app.playground.get_activity(pga_match.group(1))
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.OK, {"activity": act})
+            return
+
+        pgs_match = _PG_SESSION_RE.match(path)
+        if pgs_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "playground"):
+                return
+            try:
+                sess = self.app.playground.get_session(pgs_match.group(1), client_id=identity.client_id, is_admin=identity.is_admin)
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
                 return
@@ -688,6 +726,76 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 return
             except (TypeError, ValueError) as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            return
+
+        if path == "/api/playground/activities":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "playground"):
+                return
+            try:
+                body = self._read_json_body()
+                act_obj = body.get("activity") if isinstance(body.get("activity"), dict) else body
+                saved = self.app.playground.save_activity(act_obj)
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            self._send_json(HTTPStatus.CREATED, {"activity": saved})
+            return
+
+        if path == "/api/playground/start":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "playground"):
+                return
+            try:
+                body = self._read_json_body()
+                sess = self.app.playground.start_session(
+                    activity_id=str(body.get("activity_id") or ""),
+                    client_id=identity.client_id,
+                    seed=int(body["seed"]) if body.get("seed") is not None else None,
+                    speed_scale=float(body.get("speed_scale", 1.0)),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.ACCEPTED, {"session": sess})
+            return
+
+        pgact_match = _PG_ACTION_RE.match(path)
+        if pgact_match:
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "playground"):
+                return
+            sid, action = pgact_match.group(1), pgact_match.group(2)
+            try:
+                body = self._read_json_body()
+                if action == "repeat-clue":
+                    sess = self.app.playground.repeat_clue(sid, client_id=identity.client_id, is_admin=identity.is_admin)
+                    self._send_json(HTTPStatus.ACCEPTED, {"session": sess})
+                elif action == "hint":
+                    sess = self.app.playground.hint(sid, client_id=identity.client_id, is_admin=identity.is_admin)
+                    self._send_json(HTTPStatus.ACCEPTED, {"session": sess})
+                elif action == "advance":
+                    res = self.app.playground.advance(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        idempotency_key=body.get("idempotency_key"),
+                        action_seq=body.get("action_seq"),
+                        expected_epoch=body.get("expected_epoch"),
+                    )
+                    self._send_json(HTTPStatus.OK if res["deduplicated"] else HTTPStatus.ACCEPTED, res)
+                elif action == "pause":
+                    self._send_json(HTTPStatus.OK, {"session": self.app.playground.pause(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
+                elif action == "resume":
+                    self._send_json(HTTPStatus.OK, {"session": self.app.playground.resume(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
+                else:
+                    self._send_json(HTTPStatus.OK, {"session": self.app.playground.abandon(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
                 return
             return
 

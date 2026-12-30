@@ -1,0 +1,42 @@
+{
+  "schema_version": "pato.activity.v1",
+  "activity_id": "sunbeam_treasure_hunt",
+  "title": "Sunbeam Treasure Hunt",
+  "kind": "treasure_hunt",
+  "description": "Synthetic guided treasure hunt using invitation, repeatable clue, away-from-screen action, optional hint, and celebratory finish.",
+  "voice_roles": {
+    "pato": { "pitch": 1.22, "rate": 1.03, "lang": "en-US" }
+  },
+  "invitation": "Quack! Ready for a quick Sunbeam Treasure Hunt away from the screen?",
+  "rounds": [
+    {
+      "round_id": "round_soft",
+      "title": "Clue 1: Something Soft",
+      "clue_variants": [
+        "Find something soft and cozy like a warm feather.",
+        "Look around for something soft enough to make a tiny duck nest."
+      ],
+      "offline_action": "Step away from the screen, touch something soft, and tap Done when ready.",
+      "hints": [
+        "Check a pillow, blanket, or fluffy sock nearby.",
+        "Anything comfy that bends gently in your hand works!"
+      ]
+    },
+    {
+      "round_id": "round_yellow",
+      "title": "Clue 2: A Sunny Spot",
+      "clue_variants": [
+        "Spot something sunny and yellow just like my feathers!",
+        "Look for a bright yellow object hiding in plain sight."
+      ],
+      "offline_action": "Find one yellow item together, then tap Done for the finish.",
+      "hints": [
+        "Try looking at a toy, book cover, cup, or sticky note.",
+        "Even a tiny yellow dot counts as treasure!"
+      ]
+    }
+  ],
+  "finish": "Hooray! You completed the Sunbeam Treasure Hunt together! Quack quack!",
+  "finish_offline_prompt": "Put both treasures side by side and invent a funny title for your mini museum.",
+  "quiet_abandonment": "No problem — we can stop here and hunt again another time."
+}

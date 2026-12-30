@@ -605,3 +605,166 @@ export function initTalkPanel({ api, speech, duck }) {
 
   return { onEvent };
 }
+
+
+export function initPlayPanel({ api, speech }) {
+  const selectEl = document.getElementById("play-activity-select");
+  const startBtn = document.getElementById("play-start-btn");
+  const repeatBtn = document.getElementById("play-repeat-btn");
+  const hintBtn = document.getElementById("play-hint-btn");
+  const doneBtn = document.getElementById("play-done-btn");
+  const pauseBtn = document.getElementById("play-pause-btn");
+  const resumeBtn = document.getElementById("play-resume-btn");
+  const abandonBtn = document.getElementById("play-abandon-btn");
+  const roundLabel = document.getElementById("play-round-label");
+  const stateLabel = document.getElementById("play-state-label");
+  const clueBox = document.getElementById("play-clue-box");
+  const clueText = document.getElementById("play-clue-text");
+  const offlineAction = document.getElementById("play-offline-action");
+  const hintBox = document.getElementById("play-hint-box");
+  const hintText = document.getElementById("play-hint-text");
+
+  if (!selectEl) return { refresh: () => {}, onEvent: () => {} };
+
+  let sessionId = null;
+  let localSeq = 0;
+
+  function render(s) {
+    if (!s) return;
+    roundLabel.textContent = s.state === "finished" ? "Finished!" : `${s.round_title} (${s.round_index + 1}/${s.round_total})`;
+    stateLabel.textContent = s.state;
+    if (s.clue || s.offline_action) {
+      clueBox.hidden = false;
+      clueText.textContent = s.clue || s.finish_text || "";
+      offlineAction.textContent = s.offline_action || "";
+    } else {
+      clueBox.hidden = true;
+    }
+    if (s.last_hint) {
+      hintBox.hidden = false;
+      hintText.textContent = s.last_hint;
+    } else {
+      hintBox.hidden = true;
+    }
+  }
+
+  async function refresh() {
+    try {
+      const data = await api.request("GET", "/api/playground/activities");
+      const current = selectEl.value;
+      selectEl.innerHTML = "";
+      (data.activities || []).forEach((a) => {
+        const opt = document.createElement("option");
+        opt.value = a.activity_id;
+        opt.textContent = `${a.title} (${a.round_count} steps)`;
+        selectEl.appendChild(opt);
+      });
+      if (current) selectEl.value = current;
+    } catch (_err) {
+      stateLabel.textContent = "offline / auth needed";
+    }
+  }
+
+  startBtn.addEventListener("click", async () => {
+    speech.unlock();
+    const aid = selectEl.value;
+    if (!aid) return;
+    localSeq = 0;
+    try {
+      const res = await api.request("POST", "/api/playground/start", { activity_id: aid });
+      sessionId = res.session.playground_session_id;
+      render(res.session);
+    } catch (err) {
+      stateLabel.textContent = err.message;
+    }
+  });
+
+  repeatBtn.addEventListener("click", async () => {
+    speech.unlock();
+    if (!sessionId) return;
+    try {
+      const res = await api.request("POST", `/api/playground/sessions/${sessionId}/repeat-clue`);
+      render(res.session);
+    } catch (err) {
+      stateLabel.textContent = err.message;
+    }
+  });
+
+  hintBtn.addEventListener("click", async () => {
+    speech.unlock();
+    if (!sessionId) return;
+    try {
+      const res = await api.request("POST", `/api/playground/sessions/${sessionId}/hint`);
+      render(res.session);
+    } catch (err) {
+      stateLabel.textContent = err.message;
+    }
+  });
+
+  doneBtn.addEventListener("click", async () => {
+    speech.unlock();
+    if (!sessionId) return;
+    localSeq += 1;
+    const key = `${sessionId}-seq-${localSeq}`;
+    try {
+      const res = await api.request("POST", `/api/playground/sessions/${sessionId}/advance`, {
+        idempotency_key: key,
+        action_seq: localSeq,
+      });
+      render(res.session);
+    } catch (err) {
+      stateLabel.textContent = err.message;
+    }
+  });
+
+  pauseBtn.addEventListener("click", async () => {
+    speech.stop();
+    if (!sessionId) return;
+    try {
+      const res = await api.request("POST", `/api/playground/sessions/${sessionId}/pause`);
+      render(res.session);
+    } catch (err) {
+      stateLabel.textContent = err.message;
+    }
+  });
+
+  resumeBtn.addEventListener("click", async () => {
+    if (!sessionId) return;
+    try {
+      const res = await api.request("POST", `/api/playground/sessions/${sessionId}/resume`);
+      render(res.session);
+    } catch (err) {
+      stateLabel.textContent = err.message;
+    }
+  });
+
+  abandonBtn.addEventListener("click", async () => {
+    speech.stop();
+    if (!sessionId) {
+      stateLabel.textContent = "abandoned";
+      return;
+    }
+    try {
+      const res = await api.request("POST", `/api/playground/sessions/${sessionId}/abandon`);
+      render(res.session);
+      sessionId = null;
+    } catch (err) {
+      stateLabel.textContent = err.message;
+    }
+  });
+
+  function onEvent(ev) {
+    if (ev.type === "system.stopped") {
+      if (sessionId) {
+        stateLabel.textContent = "stopped";
+        sessionId = null;
+      }
+      return;
+    }
+    if (ev.type.startsWith("playground.") && ev.payload && (!sessionId || ev.payload.playground_session_id === sessionId)) {
+      render(ev.payload);
+    }
+  }
+
+  return { refresh, onEvent };
+}

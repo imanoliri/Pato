@@ -162,6 +162,14 @@ export class PatoAPI {
       "conversation.reply",
       "conversation.provider_unavailable",
       "conversation.session.closed",
+      "playground.started",
+      "playground.clue.repeated",
+      "playground.hint",
+      "playground.round.started",
+      "playground.paused",
+      "playground.resumed",
+      "playground.finished",
+      "playground.abandoned",
     ].forEach((type) => es.addEventListener(type, handle));
 
     es.onerror = () => {

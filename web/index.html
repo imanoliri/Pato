@@ -169,7 +169,34 @@
 
     <section id="panel-play" class="panel" role="tabpanel" hidden>
       <h2>Playground</h2>
-      <p class="hint">Reusable invitation, clue, offline action, hint, and finish flows arrive in P5.1.</p>
+      <div class="field-group">
+        <label for="play-activity-select">Guided activity</label>
+        <select id="play-activity-select"></select>
+      </div>
+      <div class="control-row">
+        <button id="play-start-btn" type="button" class="btn-primary">Start Activity</button>
+        <button id="play-repeat-btn" type="button" class="btn-secondary">Repeat Clue</button>
+        <button id="play-hint-btn" type="button" class="btn-small">Hint</button>
+        <button id="play-done-btn" type="button" class="btn-choice">Done / Next</button>
+      </div>
+      <div class="control-row">
+        <button id="play-pause-btn" type="button" class="btn-small">Pause</button>
+        <button id="play-resume-btn" type="button" class="btn-small">Resume</button>
+        <button id="play-abandon-btn" type="button" class="btn-small">Quiet Finish</button>
+      </div>
+      <div class="status-line">
+        <span id="play-round-label">Ready</span>
+        <strong id="play-state-label">idle</strong>
+      </div>
+      <div id="play-clue-box" class="clue-box" hidden>
+        <strong>Clue:</strong> <span id="play-clue-text"></span>
+        <p id="play-offline-action" class="hint"></p>
+      </div>
+      <div id="play-hint-box" class="offline-activity-card" hidden>
+        <h3>Hint</h3>
+        <p id="play-hint-text"></p>
+      </div>
+      <p class="hint">Zero personal profiles stored. Rapid or duplicate taps are safely deduplicated.</p>
     </section>
 
     <section id="panel-diag" class="panel" role="tabpanel" hidden>

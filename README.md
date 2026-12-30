@@ -1,8 +1,10 @@
 # Pato
 
-Pato is a standalone local service for expressive duck performances, interactive stories and Microduck robotics. The first demo lets you open an installable web app on a phone, hear a virtual duck speak, see it gesture and stop it immediately.
+Pato is a standalone local service for expressive duck performances, interactive stories and Microduck robotics. Open the installable web app on a phone to hear a virtual duck speak, see it gesture, run timed performances, explore a two-branch dragon story, test explicit voice/text conversation, and play guided away-from-screen activities — all without hardware, cloud access, or an LLM.
 
-**Current status:** Virtual Pato service (`P1.1`) and installable PWA (`P1.2`) are implemented for the **virtual** target only. Physics simulator and physical Microduck adapters remain explicit `unavailable` stubs pending discovery (`#4`). No physical hardware validation is claimed.
+**Current status (Track A virtual evidence only):**
+- **Implemented on `virtual` target:** Standalone service & API/SSE (`P1.1`), installable Virtual Pato PWA with embed mode (`P1.2`), Performer timed script engine (`P2.1`), Storyteller with two-branch dragon story & parent cues (`P3.1`), Conversation routing with explicit mic & pluggable providers (`P4.1`), and Playground reusable activities (`P5.1`).
+- **Not yet implemented / unvalidated:** Physics simulator adapter and physical Microduck adapter remain explicit `unavailable` stubs pending P0 discovery (`#4`). No simulated or physical hardware validation is claimed here.
 
 ## Quick start
 
@@ -11,7 +13,7 @@ python3 -m unittest discover -s tests -v
 python3 -m pato serve --host 127.0.0.1 --port 8765
 ```
 
-Open `http://127.0.0.1:8765`, tap **Enable Sound**, then **Hello Pato**. Runtime data lives outside this checkout in `$PATO_DATA_DIR` (default `~/.local/share/pato`). See [docs/STORAGE_BACKUP.md](docs/STORAGE_BACKUP.md), [docs/API.md](docs/API.md), and [docs/SMOKE_TEST.md](docs/SMOKE_TEST.md).
+Open `http://127.0.0.1:8765`, tap **Enable Sound**, and explore **Home**, **Perform**, **Story** (*The Whispering Lantern Dragon*), **Talk**, **Play** (*Sunbeam Treasure Hunt* & *Cloud Spotter Discovery*), and **Diagnostics**. Runtime data lives outside this checkout in `$PATO_DATA_DIR` (default `~/.local/share/pato`). See [docs/STORAGE_BACKUP.md](docs/STORAGE_BACKUP.md), [docs/API.md](docs/API.md), and [docs/SMOKE_TEST.md](docs/SMOKE_TEST.md).
 
 ## How it fits together
 
@@ -30,7 +32,7 @@ The service works without LifeOS, cloud access or a language model. An optional 
 
 | Target | What it can demonstrate |
 | --- | --- |
-| Virtual Pato | Browser animation, local audio, interactive story flow and preview (active) |
+| Virtual Pato | Browser animation, local audio, performances, stories, conversation demo & playground (active) |
 | Physics simulator | Supported movement, sensors and navigation in a simulated environment (unavailable stub) |
 | Physical Microduck | Supervised evidence of actual sound, motion, stability and recovery (unavailable stub) |
 
@@ -38,18 +40,18 @@ Each target advertises its capabilities. Label mocks and unavailable features ex
 
 ## Roadmap
 
-The [use-case catalogue](https://github.com/imanoliri/Pato/issues/2) tracks priorities, dependencies and evidence. Each epic includes its API, PWA controls, tests and documentation.
+The [use-case catalogue](https://github.com/imanoliri/Pato/issues/2) tracks priorities, dependencies and evidence.
 
-| Epic | Demonstration | Start when |
+| Epic | Demonstration | Status |
 | --- | --- | --- |
-| [P0 · Discovery](https://github.com/imanoliri/Pato/issues/4) | Published upstream evidence and simulator probe | Now |
-| [P1 · Virtual Pato](https://github.com/imanoliri/Pato/issues/3) | Speak, gesture and stop in the phone PWA | In progress (`#10`, `#11`) |
-| [P2 · Performer](https://github.com/imanoliri/Pato/issues/5) | Replay a timed scene without a connected client | P1 works |
-| [P3 · Storyteller](https://github.com/imanoliri/Pato/issues/7) | Choose either ending of a dragon story | P2 works |
-| [P4 · Conversation](https://github.com/imanoliri/Pato/issues/6) | Speak and hear a reply from an optional provider | P2 works |
-| [P5 · Playground](https://github.com/imanoliri/Pato/issues/9) | Play a guided treasure hunt | P3 works, voice optional |
-| [P6 · Explorer](https://github.com/imanoliri/Pato/issues/1) | Reach a named destination and verify arrival | Investigate now, implement after P0 and the P1 API |
-| [P7 · Autonomous companion](https://github.com/imanoliri/Pato/issues/8) | Handle low power, return and recover safely | P6 and verified telemetry |
+| [P0 · Discovery](https://github.com/imanoliri/Pato/issues/4) | Published upstream evidence and simulator probe | Track C |
+| [P1 · Virtual Pato](https://github.com/imanoliri/Pato/issues/3) | Speak, gesture and stop in the phone PWA | Virtual implemented (`#10`, `#11`) |
+| [P2 · Performer](https://github.com/imanoliri/Pato/issues/5) | Replay a timed scene without a connected client | Virtual implemented (`#12`) |
+| [P3 · Storyteller](https://github.com/imanoliri/Pato/issues/7) | Choose either ending of a dragon story | Virtual implemented (`#13`) |
+| [P4 · Conversation](https://github.com/imanoliri/Pato/issues/6) | Speak and hear a reply from an optional provider | Virtual implemented (`#14`) |
+| [P5 · Playground](https://github.com/imanoliri/Pato/issues/9) | Play a guided treasure hunt & educational lab | Virtual implemented (`#15`) |
+| [P6 · Explorer](https://github.com/imanoliri/Pato/issues/1) | Reach a named destination and verify arrival | Feasibility in Track C |
+| [P7 · Autonomous companion](https://github.com/imanoliri/Pato/issues/8) | Handle low power, return and recover safely | Future |
 
 ## Safety and privacy
 
