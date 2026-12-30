@@ -1,0 +1,31 @@
+{
+  "name": "Pato — Virtual Duck",
+  "short_name": "Pato",
+  "description": "Standalone Virtual Pato companion for expressive speech, gestures, timed performances, and interactive stories.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f2e8",
+  "theme_color": "#1c453b",
+  "icons": [
+    {
+      "src": "/icons/pato.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pato-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/pato-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
