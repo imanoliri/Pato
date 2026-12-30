@@ -48,6 +48,7 @@ class PatoApp:
         *,
         data_dir: Path | str | None = None,
         target: str = "virtual",
+        sim_endpoint: str | None = None,
         web_dir: Path | None = None,
         allow_in_repo_data_dir: bool = False,
         embed_origins: list[str] | None = None,
@@ -55,7 +56,7 @@ class PatoApp:
     ) -> None:
         self.store = PrivateStore(data_dir=data_dir, allow_in_repo=allow_in_repo_data_dir)
         self.auth = AuthManager(self.store)
-        self.adapter: TargetAdapter = build_adapter(target)
+        self.adapter: TargetAdapter = build_adapter(target, sim_endpoint=sim_endpoint)
         self.event_bus = EventBus()
         self.arbitration = ArbitrationManager(self.store, self.event_bus, self.adapter)
         self.performer = PerformerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
@@ -239,6 +240,29 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             if not identity:
                 return
             self._send_json(HTTPStatus.OK, self.app.arbitration.current_state())
+            return
+
+        if path == "/api/simulator/telemetry":
+            identity = self._authenticate()
+            if not identity:
+                return
+            telemetry_fn = getattr(self.app.adapter, "telemetry", None)
+            if not callable(telemetry_fn):
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {
+                        "error": "simulator_unavailable",
+                        "message": "Simulator telemetry is available only when --target simulator --sim-endpoint host:port is active.",
+                    },
+                )
+                return
+            try:
+                self._send_json(HTTPStatus.OK, telemetry_fn())
+            except Exception as exc:
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": "simulator_error", "message": f"Failed to read simulator telemetry: {exc}"},
+                )
             return
 
         if path == "/api/missions":
@@ -929,11 +953,13 @@ def create_server(
     port: int = 8765,
     data_dir: Path | str | None = None,
     target: str = "virtual",
+    sim_endpoint: str | None = None,
     allow_in_repo_data_dir: bool = False,
 ) -> PatoHTTPServer:
     app = PatoApp(
         data_dir=data_dir,
         target=target,
+        sim_endpoint=sim_endpoint,
         allow_in_repo_data_dir=allow_in_repo_data_dir,
     )
     return PatoHTTPServer((host, port), app)
