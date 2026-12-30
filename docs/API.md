@@ -71,3 +71,18 @@ Supported step types: `speak`, `gesture`, `sound`, `wait`, `cue`, `move` (capabi
 - `POST /api/performer/play` — start autonomous timed playback (`202 Accepted`; `409 busy` on lock conflict)
 - `POST /api/performer/replay` — replay script with a new `mission_id` and current `stop_epoch`
 - `POST /api/performer/missions/{id}/pause|resume|cue|cancel` — control active performance
+
+
+## Storyteller (`pato.story.v1`, P3.1)
+
+Built directly on top of Performer. Accepts JSON (`pato.story.v1`), structured text/Markdown, or SSRF-safe public URLs (256 KiB cap, 5s timeout, copies stored strictly in `$PATO_DATA_DIR/stories/`).
+
+- `GET /api/stories` — list built-in synthetic and saved private stories
+- `GET /api/stories/{story_id}` — fetch full story document
+- `POST /api/stories` — validate and save story JSON or Markdown/text content
+- `POST /api/stories/import-url` — SSRF-checked fetch and save
+- `POST /api/stories/start` — start story session (`202 Accepted`)
+- `GET /api/stories/sessions/{session_id}` — current chapter, clue, choices, offline activity
+- `POST /api/stories/sessions/{session_id}/choose` — parent cue branch selection (`400 invalid_choice` preserves state)
+- `POST /api/stories/sessions/{session_id}/repeat-clue` — deterministic clue replay without rerolling
+- `POST /api/stories/sessions/{session_id}/next|pause|resume|stop` — manual page turn, pause, resume, quiet stop

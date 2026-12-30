@@ -3,7 +3,7 @@
 import { PatoAPI } from "./api.js";
 import { VirtualDuck } from "./duck.js";
 import { SpeechController } from "./speech.js";
-import { initPerformerPanel } from "./panels.js";
+import { initPerformerPanel, initStoryPanel } from "./panels.js";
 
 const params = new URLSearchParams(window.location.search);
 const isEmbed = params.get("embed") === "1";
@@ -88,6 +88,7 @@ function handleServerEvent(ev) {
   appendEvent(ev);
   updateEpoch(ev.epoch);
   if (typeof performerPanel !== "undefined") performerPanel.onEvent(ev);
+  if (typeof storyPanel !== "undefined") storyPanel.onEvent(ev);
   const payload = ev.payload || {};
 
   if (ev.type === "system.stopped" || ev.type === "mission.stopped" || ev.type === "mission.cancelled") {
@@ -142,6 +143,7 @@ const api = new PatoAPI({
 });
 
 const performerPanel = initPerformerPanel({ api, speech });
+const storyPanel = initStoryPanel({ api, speech, duck, speechBubble: els.speechBubble });
 
 async function refreshCapabilities() {
   try {
@@ -279,6 +281,7 @@ if ("serviceWorker" in navigator) {
     if (boot.token) {
       api.connectEvents();
       performerPanel.refresh();
+      storyPanel.refresh();
     } else {
       setConnectionUI("offline");
       els.speechBubble.textContent = "Paste a client token in Diagnostics to connect.";

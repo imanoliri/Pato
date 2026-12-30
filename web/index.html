@@ -100,7 +100,46 @@
 
     <section id="panel-story" class="panel" role="tabpanel" hidden>
       <h2>Storyteller</h2>
-      <p class="hint">Chaptered branching stories with voice roles and parent cue controls arrive in P3.1.</p>
+      <div class="field-group">
+        <label for="story-select">Story</label>
+        <select id="story-select"></select>
+      </div>
+      <div class="control-row">
+        <button id="story-start-btn" type="button" class="btn-primary">Start Story</button>
+        <button id="story-repeat-btn" type="button" class="btn-secondary">Repeat Clue</button>
+        <button id="story-next-btn" type="button" class="btn-small" hidden>Next Page</button>
+        <button id="story-pause-btn" type="button" class="btn-small">Pause</button>
+        <button id="story-resume-btn" type="button" class="btn-small">Resume</button>
+        <button id="story-stop-btn" type="button" class="btn-small">Quiet Stop</button>
+      </div>
+      <div class="status-line">
+        <span id="story-chapter-label">Ready</span>
+        <strong id="story-state-label">idle</strong>
+      </div>
+      <div id="story-clue-box" class="clue-box" hidden>
+        <strong>Clue:</strong> <span id="story-clue-text"></span>
+      </div>
+      <div id="story-choices-box" class="choices-box" hidden>
+        <p id="story-choice-prompt" class="hint"></p>
+        <div id="story-choices-list" class="control-row"></div>
+      </div>
+      <div id="story-offline-card" class="offline-activity-card" hidden>
+        <h3 id="story-offline-title">Offline Activity</h3>
+        <p id="story-offline-prompt"></p>
+      </div>
+      <details class="import-drawer">
+        <summary>Import story (text / Markdown / file / URL)</summary>
+        <div class="field-group">
+          <label for="story-import-title">Title</label>
+          <input id="story-import-title" type="text" placeholder="My Story">
+          <label for="story-import-text">Markdown / JSON text</label>
+          <textarea id="story-import-text" rows="4" placeholder="# Chapter 1&#10;[role: pato] Quack!&#10;[clue] Look under the chair."></textarea>
+          <button id="story-import-text-btn" type="button" class="btn-small">Save Story</button>
+          <label for="story-import-url">Or safe public URL</label>
+          <input id="story-import-url" type="text" placeholder="https://example.org/story.json">
+          <button id="story-import-url-btn" type="button" class="btn-small">Import URL</button>
+        </div>
+      </details>
     </section>
 
     <section id="panel-talk" class="panel" role="tabpanel" hidden>

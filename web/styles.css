@@ -463,6 +463,62 @@ textarea {
   white-space: pre-wrap;
 }
 
+.clue-box {
+  background: #fff7dc;
+  border: 1px solid #ebd283;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.92rem;
+}
+
+.choices-box {
+  background: #edf5f1;
+  border: 1px solid #bed7cb;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn-choice {
+  flex: 1 1 140px;
+  min-height: 48px;
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.offline-activity-card {
+  background: #e9f3ee;
+  border: 2px solid #2e7d32;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.offline-activity-card h3 {
+  margin: 0 0 6px;
+  color: #1c453b;
+}
+
+.offline-activity-card p {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.import-drawer summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 4px 0;
+}
+
 /* Duck animations */
 .duck-root {
   transform-origin: 100px 140px;
