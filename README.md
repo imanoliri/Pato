@@ -50,7 +50,7 @@ The [use-case catalogue](https://github.com/imanoliri/Pato/issues/2) tracks prio
 | [P3 · Storyteller](https://github.com/imanoliri/Pato/issues/7) | Choose either ending of a dragon story | Virtual implemented (`#13`) |
 | [P4 · Conversation](https://github.com/imanoliri/Pato/issues/6) | Speak and hear a reply from an optional provider | Virtual implemented (`#14`) |
 | [P5 · Playground](https://github.com/imanoliri/Pato/issues/9) | Play a guided treasure hunt & educational lab | Virtual implemented (`#15`) |
-| [P6 · Explorer](https://github.com/imanoliri/Pato/issues/1) | Reach a named destination and verify arrival | Feasibility in Track C |
+| [P6 · Explorer](https://github.com/imanoliri/Pato/issues/1) | Reach a named destination and verify arrival | [Feasibility study](docs/discovery/navigation-feasibility.md) published (`#18`); physical tests pending hardware |
 | [P7 · Autonomous companion](https://github.com/imanoliri/Pato/issues/8) | Handle low power, return and recover safely | Future |
 
 ## Safety and privacy

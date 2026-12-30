@@ -1,7 +1,7 @@
 # Microduck & Pato Capability Matrix
 
 **Ticket:** [#16](https://github.com/imanoliri/Pato/issues/16) (Parent: [#4](https://github.com/imanoliri/Pato/issues/4)) | **Roadmap:** [#2](https://github.com/imanoliri/Pato/issues/2)  
-**Companion Docs:** [Upstream Audit](upstream-audit.md) · [Simulator Probe](simulator-probe.md) *(in #17)* · [Navigation Feasibility](navigation-feasibility.md) *(in #18)*  
+**Companion Docs:** [Upstream Audit](upstream-audit.md) · [Simulator Probe](simulator-probe.md) (`#17`) · [Navigation Feasibility](navigation-feasibility.md) (`#18`)  
 **Last Updated:** 2026-12-30
 
 > **Evidence Separation Rule:** `virtual` (browser/local service), `simulated` (MuJoCo physics), and `physical` (Microduck hardware) evidence are tracked strictly separately. Nothing verified in virtual or simulated targets establishes physical hardware readiness.
