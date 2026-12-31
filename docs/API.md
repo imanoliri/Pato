@@ -127,6 +127,21 @@ python3 -m pato serve --target simulator --sim-endpoint 127.0.0.1:7801
 
 - `GET /api/simulator/telemetry` (authenticated) — returns live `sim_time`, `trunk_z`, `imu`, 15 `joints`, summarized 8×8 VL53L5CX `tof` stats (`valid_zones`, `no_target_zones`, `min_distance_m`, `max_distance_m`), and `slow_sensors` marked `mocked: true`. Returns `503 simulator_unavailable` when no simulator endpoint is active.
 
+## Microduck MCP MuJoCo Physics Adapter (`Pato#30`)
+
+Start Pato wrapping a pinned `joeynyc/microduck-mcp` (`0.1.0@2cfc39c02fb2`) headless CPU-MuJoCo sidecar (`duck_sim.py`):
+
+```bash
+python3 -m pato serve --target simulator --sim-backend microduck-mcp
+```
+
+Env vars: `DUCK_SIM_HOME` (default `~/.local/share/pato/microduck-sim`), `PATO_MICRODUCK_MCP_DIR` (default `~/.local/share/pato/microduck-mcp`), `PATO_SIM_BACKEND=microduck-mcp`, `PATO_MUJOCO_GL` (default `egl`).
+
+- `GET /api/robot/state` (authenticated) — returns live MuJoCo `health`, `state`, `odometry` (`x_m`, `y_m`, `z_m`, `yaw_rad`), active `policy`, `robot_mode`, `fallen`, `loop_hz`, and `physics_available`. On pure `virtual` target, returns `200` with `physics_available: false`.
+- `GET /api/simulator/camera?view=follow&width=320&height=240&format=png|json` (authenticated, `?token=` supported for `<img>`) — renders a headless MuJoCo PNG frame (`follow`, `front`, `side`, `top`, `head`). Returns `503 simulator_camera_unavailable` when no camera-capable simulator is active.
+- `POST /api/robot/walk` (scope: `perform`) — bounded, cancellable physics walk (`vx`, `vy` clamped to `±0.25 m/s`, `vyaw` clamped to `±1.0 rad/s`, `duration_s` `0.2..6.0 s`, 15% battery floor, fallen guard, `expected_epoch` & `409 busy` arbitration). Returns `odometry_before`, `odometry_after`, `delta_distance_m`, `delta_yaw_rad`, `cancelled`, and `physics_executed: true`. Returns `503 locomotion_unavailable` on `virtual` target.
+- `POST /api/robot/behavior` (scope: `perform`) — discrete physical skill (`sit`, `stand`, `getup`, `pickup`, `kick_left`, `kick_right`, `roulade`, `head`, `reset`, `quack`). `quack` is explicitly marked `physics_executed: false, evidence_class: "virtual"` because MuJoCo has no speaker. Returns `503 behavior_unavailable` on `virtual` target.
+
 ## Explorer (`pato.map.v1`, P6)
 
 Requires scope `navigate` (or `admin`). Works independently of `conversation` or any LLM. `camera.supported` remains `false` on virtual and `duck-body`-only targets; `automatic_docking` remains `unavailable`.

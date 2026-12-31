@@ -57,6 +57,7 @@ class PatoApp:
         data_dir: Path | str | None = None,
         target: str = "virtual",
         sim_endpoint: str | None = None,
+        sim_backend: str | None = None,
         web_dir: Path | None = None,
         allow_in_repo_data_dir: bool = False,
         embed_origins: list[str] | None = None,
@@ -64,7 +65,7 @@ class PatoApp:
     ) -> None:
         self.store = PrivateStore(data_dir=data_dir, allow_in_repo=allow_in_repo_data_dir)
         self.auth = AuthManager(self.store)
-        self.adapter: TargetAdapter = build_adapter(target, sim_endpoint=sim_endpoint)
+        self.adapter: TargetAdapter = build_adapter(target, sim_endpoint=sim_endpoint, sim_backend=sim_backend)
         self.event_bus = EventBus()
         self.arbitration = ArbitrationManager(self.store, self.event_bus, self.adapter)
         self.performer = PerformerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
@@ -127,6 +128,19 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _send_bytes(self, status: int, data: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", self._frame_ancestors_csp())
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -251,6 +265,84 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             if not identity:
                 return
             self._send_json(HTTPStatus.OK, self.app.arbitration.current_state())
+            return
+
+        if path == "/api/robot/state":
+            identity = self._authenticate()
+            if not identity:
+                return
+            state = self.app.arbitration.current_state()
+            telemetry_fn = getattr(self.app.adapter, "telemetry", None)
+            if callable(telemetry_fn):
+                peek = str((query.get("peek") or ["0"])[0]).lower() in ("1", "true", "yes")
+                try:
+                    import inspect
+                    sig = inspect.signature(telemetry_fn)
+                    if "peek" in sig.parameters:
+                        telem = telemetry_fn(peek=peek)
+                    else:
+                        telem = telemetry_fn()
+                except Exception as exc:
+                    self._send_json(
+                        HTTPStatus.BAD_GATEWAY,
+                        {"error": "simulator_error", "message": f"Failed to read robot state: {exc}"},
+                    )
+                    return
+                telem["stop_epoch"] = state["stop_epoch"]
+                telem["arbitration_busy"] = state["busy"]
+                telem["active_mission"] = state["active_mission"]
+                self._send_json(HTTPStatus.OK, telem)
+                return
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "target": self.app.adapter.target_id,
+                    "mode": self.app.adapter.target_mode,
+                    "evidence_class": self.app.adapter.target_mode,
+                    "physics_available": False,
+                    "stop_epoch": state["stop_epoch"],
+                    "arbitration_busy": state["busy"],
+                    "active_mission": state["active_mission"],
+                    "note": "No physics simulator or physical robot attached.",
+                },
+            )
+            return
+
+        if path == "/api/simulator/camera":
+            identity = self._authenticate(allow_query=True, query=query)
+            if not identity:
+                return
+            cam_fn = getattr(self.app.adapter, "camera", None)
+            if not callable(cam_fn):
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {
+                        "error": "simulator_camera_unavailable",
+                        "message": "Simulator camera requires --target simulator --sim-backend microduck-mcp.",
+                    },
+                )
+                return
+            view = str((query.get("view") or ["follow"])[0])
+            fmt = str((query.get("format") or ["png"])[0]).lower()
+            try:
+                width = int((query.get("width") or ["320"])[0])
+                height = int((query.get("height") or ["240"])[0])
+                distance = float((query.get("distance") or ["0.8"])[0])
+                frame = cam_fn(view=view, width=width, height=height, distance=distance)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            except Exception as exc:
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {"error": "simulator_camera_error", "message": f"Camera render failed: {exc}"},
+                )
+                return
+            if fmt == "json":
+                self._send_json(HTTPStatus.OK, {k: v for k, v in frame.items() if k != "png_bytes"})
+            else:
+                self._send_bytes(HTTPStatus.OK, frame["png_bytes"], "image/png")
             return
 
         if path == "/api/simulator/telemetry":
@@ -546,6 +638,150 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             reason = str(body.get("reason") or "manual_stop")[:120]
             res = self.app.arbitration.stop_all(actor_client_id=identity.client_id, reason=reason)
             self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == "/api/robot/walk":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            walk_fn = getattr(self.app.adapter, "walk", None)
+            if not callable(walk_fn):
+                try:
+                    self._read_json_body()
+                except ArbitrationError:
+                    pass
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {
+                        "error": "locomotion_unavailable",
+                        "message": "Physics walking requires --target simulator --sim-backend microduck-mcp.",
+                    },
+                )
+                return
+            try:
+                body = self._read_json_body()
+                vx = float(body.get("vx", 0.0))
+                vy = float(body.get("vy", 0.0))
+                vyaw = float(body.get("vyaw", 0.0))
+                duration_s = float(body.get("duration_s", 1.5))
+                cancel_ev = threading.Event()
+                mission = self.app.arbitration.acquire_mission(
+                    client_id=identity.client_id,
+                    session_id=body.get("session_id"),
+                    kind="robot_walk",
+                    title="Physics walk",
+                    payload={"vx": vx, "vy": vy, "vyaw": vyaw, "duration_s": duration_s},
+                    expected_epoch=body.get("expected_epoch"),
+                    cancel_hook=lambda _r: cancel_ev.set(),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            mid = mission["mission_id"]
+            epoch = mission["epoch"]
+            try:
+                result = walk_fn(vx=vx, vy=vy, vyaw=vyaw, duration_s=duration_s, cancel_event=cancel_ev)
+            except Exception as exc:
+                self.app.arbitration.update_mission(
+                    mid,
+                    status="failed",
+                    step="error",
+                    reason=str(exc)[:200],
+                    event_type="mission.failed",
+                    require_epoch=epoch,
+                )
+                self._send_json(HTTPStatus.CONFLICT, {"error": "walk_refused", "message": str(exc), "mission_id": mid})
+                return
+            final_status = "cancelled" if result.get("cancelled") else "completed"
+            self.app.arbitration.update_mission(
+                mid,
+                status=final_status,
+                progress=1.0,
+                step=final_status,
+                result={
+                    "physics_executed": True,
+                    "delta_distance_m": result.get("delta_distance_m"),
+                    "delta_yaw_rad": result.get("delta_yaw_rad"),
+                    "robot_mode": result.get("robot_mode"),
+                    "policy": result.get("policy"),
+                },
+                event_type=f"mission.{final_status}",
+                require_epoch=epoch,
+            )
+            self._send_json(HTTPStatus.OK, {**result, "mission_id": mid, "stop_epoch": self.app.arbitration.stop_epoch})
+            return
+
+        if path == "/api/robot/behavior":
+            identity = self._authenticate()
+            if not identity or not self._require_scope(identity, "perform"):
+                return
+            beh_fn = getattr(self.app.adapter, "behavior", None)
+            if not callable(beh_fn):
+                try:
+                    self._read_json_body()
+                except ArbitrationError:
+                    pass
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {
+                        "error": "behavior_unavailable",
+                        "message": "Robot behaviors require --target simulator --sim-backend microduck-mcp.",
+                    },
+                )
+                return
+            try:
+                body = self._read_json_body()
+                action = str(body.get("action") or "").strip().lower()
+                if not action:
+                    raise ArbitrationError(400, "invalid_request", "Field 'action' is required.")
+                mission = self.app.arbitration.acquire_mission(
+                    client_id=identity.client_id,
+                    session_id=body.get("session_id"),
+                    kind="robot_behavior",
+                    title=f"Physics behavior: {action}",
+                    payload={"action": action},
+                    expected_epoch=body.get("expected_epoch"),
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            mid = mission["mission_id"]
+            epoch = mission["epoch"]
+            try:
+                result = beh_fn(action, body)
+            except ValueError as exc:
+                self.app.arbitration.update_mission(
+                    mid, status="failed", step="invalid", reason=str(exc)[:200], event_type="mission.failed", require_epoch=epoch
+                )
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_behavior", "message": str(exc), "mission_id": mid})
+                return
+            except Exception as exc:
+                self.app.arbitration.update_mission(
+                    mid, status="failed", step="error", reason=str(exc)[:200], event_type="mission.failed", require_epoch=epoch
+                )
+                self._send_json(HTTPStatus.CONFLICT, {"error": "behavior_refused", "message": str(exc), "mission_id": mid})
+                return
+            self.app.arbitration.update_mission(
+                mid,
+                status="completed",
+                progress=1.0,
+                step="completed",
+                result={
+                    "action": action,
+                    "physics_executed": bool(result.get("physics_executed")),
+                    "robot_mode": result.get("robot_mode"),
+                    "policy": result.get("policy"),
+                },
+                event_type="mission.completed",
+                require_epoch=epoch,
+            )
+            self._send_json(HTTPStatus.OK, {**result, "mission_id": mid, "stop_epoch": self.app.arbitration.stop_epoch})
             return
 
         if path == "/api/missions/hello":
@@ -1305,12 +1541,14 @@ def create_server(
     data_dir: Path | str | None = None,
     target: str = "virtual",
     sim_endpoint: str | None = None,
+    sim_backend: str | None = None,
     allow_in_repo_data_dir: bool = False,
 ) -> PatoHTTPServer:
     app = PatoApp(
         data_dir=data_dir,
         target=target,
         sim_endpoint=sim_endpoint,
+        sim_backend=sim_backend,
         allow_in_repo_data_dir=allow_in_repo_data_dir,
     )
     return PatoHTTPServer((host, port), app)

@@ -139,12 +139,22 @@ class _UnavailableStubAdapter(TargetAdapter):
         return {"stopped": True, "mode": "unavailable", "note": self._reason}
 
 
-def build_adapter(target: str, *, sim_endpoint: str | None = None) -> TargetAdapter:
+def build_adapter(
+    target: str,
+    *,
+    sim_endpoint: str | None = None,
+    sim_backend: str | None = None,
+) -> TargetAdapter:
     normalized = (target or "virtual").strip().lower()
     if normalized == "virtual":
         return VirtualAdapter()
     if normalized == "simulator":
+        backend = (sim_backend or os.environ.get("PATO_SIM_BACKEND", "auto")).strip().lower()
         endpoint = (sim_endpoint or os.environ.get("PATO_SIM_ENDPOINT", "")).strip()
+        if backend == "microduck-mcp" or endpoint.startswith("microduck-mcp://"):
+            from .microduck_mcp_adapter import MicroduckMcpSimAdapter
+
+            return MicroduckMcpSimAdapter()
         if endpoint:
             from .sim_adapter import MicroduckSimAdapter, parse_sim_endpoint
 
@@ -152,7 +162,7 @@ def build_adapter(target: str, *, sim_endpoint: str | None = None) -> TargetAdap
             return MicroduckSimAdapter(host, port)
         return _UnavailableStubAdapter(
             "simulator",
-            "Physics simulator adapter is not yet enabled; pass --sim-endpoint host:port or see P0 discovery (#4).",
+            "Physics simulator adapter is not yet enabled; pass --sim-backend microduck-mcp or --sim-endpoint host:port.",
         )
     if normalized == "physical":
         return _UnavailableStubAdapter(

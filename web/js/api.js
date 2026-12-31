@@ -100,6 +100,29 @@ export class PatoAPI {
     return this.request("POST", "/api/stop", { reason });
   }
 
+  getRobotState(peek = false) {
+    return this.request("GET", peek ? "/api/robot/state?peek=1" : "/api/robot/state");
+  }
+
+  walkRobot(payload = {}) {
+    return this.request("POST", "/api/robot/walk", payload);
+  }
+
+  robotBehavior(action, params = {}) {
+    return this.request("POST", "/api/robot/behavior", { action, ...params });
+  }
+
+  cameraFrameUrl(view = "follow", width = 320, height = 240) {
+    const q = new URLSearchParams({
+      view: String(view || "follow"),
+      width: String(width),
+      height: String(height),
+      t: String(Date.now()),
+    });
+    if (this.token) q.set("token", this.token);
+    return `/api/simulator/camera?${q.toString()}`;
+  }
+
   connectEvents() {
     this._closed = false;
     if (this._es) {
