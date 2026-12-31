@@ -198,7 +198,10 @@ function snapSimFrame() {
   simFrameBusy = true;
   const nextUrl = api.cameraFrameUrl(view, 320, 240);
   const done = () => { simFrameBusy = false; };
-  els.simCameraImg.onload = done;
+  els.simCameraImg.onload = () => {
+    els.simCameraImg.hidden = false;
+    done();
+  };
   els.simCameraImg.onerror = done;
   els.simCameraImg.src = nextUrl;
 }
