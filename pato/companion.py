@@ -115,7 +115,11 @@ class CompanionEnergyManager:
             telemetry_fn = getattr(self.adapter, "telemetry", None)
             if callable(telemetry_fn):
                 try:
-                    tel = telemetry_fn()
+                    import inspect
+                    if "peek" in inspect.signature(telemetry_fn).parameters:
+                        tel = telemetry_fn(peek=True)
+                    else:
+                        tel = telemetry_fn()
                     slow = tel.get("slow_sensors") or {}
                     if _is_finite(slow.get("volts")):
                         volts = float(slow["volts"])
