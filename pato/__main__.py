@@ -20,9 +20,10 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         data_dir=args.data_dir,
         target=args.target,
         sim_endpoint=args.sim_endpoint,
+        sim_backend=args.sim_backend,
     )
     host, port = server.server_address[:2]
-    print(f"Pato service listening on http://{host}:{port} (target={args.target})", flush=True)
+    print(f"Pato service listening on http://{host}:{port} (target={args.target}, sim_backend={args.sim_backend})", flush=True)
 
     def _shutdown(_signum: int, _frame: object) -> None:
         server.app.shutdown_event.set()
@@ -34,6 +35,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        close_fn = getattr(server.app.adapter, "close", None)
+        if callable(close_fn):
+            close_fn()
         server.server_close()
     return 0
 
@@ -81,6 +85,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--sim-endpoint",
         default=None,
         help="TCP host:port for upstream Microduck MuJoCo duck-body server (or PATO_SIM_ENDPOINT)",
+    )
+    serve.add_argument(
+        "--sim-backend",
+        default=None,
+        choices=("auto", "duck-body", "microduck-mcp"),
+        help="Simulator backend when --target simulator is active (or PATO_SIM_BACKEND)",
     )
     serve.set_defaults(func=_cmd_serve)
 

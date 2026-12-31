@@ -33,7 +33,7 @@ The service works without LifeOS, cloud access or a language model. An optional 
 | Target | What it can demonstrate |
 | --- | --- |
 | Virtual Pato | Browser animation, local audio, performances, stories, conversation demo & playground (active) |
-| Physics simulator | MuJoCo `duck-body` adapter verified for gestures, ToF, mock audio separation & limp stop (`#17`); full `robotd --sim` walking pending Rust host |
+| Physics simulator | MuJoCo `microduck-mcp` adapter (`--sim-backend microduck-mcp`) for CPU-physics walking, skills (`sit`/`stand`/`getup`/`pickup`/`kick`/`roulade`), head pose, odometry & headless camera views (`#30`), plus `duck-body` probe (`#17`); see [evaluation](docs/discovery/microduck-mcp-evaluation.md) |
 | Physical Microduck | Supervised evidence of actual sound, motion, stability and recovery (unavailable stub) |
 
 Each target advertises its capabilities. Label mocks and unavailable features explicitly. A browser demo does not establish hardware support.

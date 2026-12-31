@@ -50,6 +50,49 @@
       <p id="speech-bubble" class="speech-bubble" aria-live="polite">Tap “Hello Pato” to wake me up!</p>
     </section>
 
+    <section id="sim-physics-card" class="stage-card sim-physics-card" aria-label="MuJoCo Physics Live View" hidden>
+      <div class="section-head sim-head">
+        <div>
+          <strong>MuJoCo Physics Live View (Simulated)</strong>
+          <div class="hint" style="margin:2px 0 0">Real CPU-MuJoCo physics via Microduck MCP — distinct from animated Virtual SVG gestures above.</div>
+        </div>
+        <span id="sim-evidence-pill" class="pill pill-sim">simulated</span>
+      </div>
+      <div class="sim-viewport">
+        <img id="sim-camera-img" class="sim-camera-img" alt="MuJoCo simulated Microduck camera view" width="320" height="240">
+      </div>
+      <div class="stage-meta">
+        <span id="sim-mode-chip" class="meta-chip">mode: —</span>
+        <span id="sim-policy-chip" class="meta-chip">policy: —</span>
+        <span id="sim-odom-chip" class="meta-chip">odom: —</span>
+        <span id="sim-hz-chip" class="meta-chip">loop: —</span>
+      </div>
+      <div class="control-row sim-controls">
+        <select id="sim-view-select" aria-label="Simulator camera view">
+          <option value="follow">Follow</option>
+          <option value="front">Front</option>
+          <option value="side">Side</option>
+          <option value="top">Top</option>
+          <option value="head">Head Cam</option>
+        </select>
+        <button id="sim-live-toggle-btn" type="button" class="btn-small">Pause View</button>
+        <button id="sim-refresh-btn" type="button" class="btn-small">Snap Frame</button>
+      </div>
+      <div class="control-row sim-controls" aria-label="MuJoCo Physics Controls">
+        <button id="sim-walk-fwd-btn" type="button" class="btn-primary btn-small">Walk Fwd</button>
+        <button id="sim-turn-left-btn" type="button" class="btn-secondary btn-small">Turn Left</button>
+        <button id="sim-turn-right-btn" type="button" class="btn-secondary btn-small">Turn Right</button>
+        <button id="sim-sit-btn" type="button" class="btn-small">Sit</button>
+        <button id="sim-stand-btn" type="button" class="btn-small">Stand</button>
+        <button id="sim-getup-btn" type="button" class="btn-small">Get Up</button>
+        <button id="sim-kick-btn" type="button" class="btn-small">Kick</button>
+      </div>
+      <div class="status-line">
+        <span>Physics status:</span>
+        <strong id="sim-action-status">ready</strong>
+      </div>
+    </section>
+
     <nav class="tabs" role="tablist" aria-label="Pato modes">
       <button class="tab active" role="tab" aria-selected="true" data-tab="home">Home</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="perform">Perform</button>
