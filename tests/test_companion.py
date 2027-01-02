@@ -289,6 +289,154 @@ class TestCompanion(unittest.TestCase):
                 fake.server_close()
                 ft.join(timeout=2.0)
 
+    def test_feasibility_get_query_params_and_validation(self) -> None:
+        st, f1 = _http_json(self.port, "GET", "/api/companion/feasibility?destination_id=play_corner&duration_s=30", token=self.token)
+        self.assertEqual(st, 200)
+        self.assertTrue(f1["feasible"])
+        self.assertEqual(f1["destination_id"], "play_corner")
+
+        _http_json(self.port, "POST", "/api/companion/telemetry", token=self.token, body={"percent": 27.0, "stale": False})
+        st2, f2 = _http_json(self.port, "GET", "/api/companion/feasibility?distance_m=10.5&duration_s=60", token=self.token)
+        self.assertEqual(st2, 200)
+        self.assertFalse(f2["feasible"])
+        self.assertEqual(f2["reason"], "insufficient_energy_margin")
+
+        self.assertEqual(_http_json(self.port, "GET", "/api/companion/feasibility?distance_m=abc", token=self.token)[0], 400)
+        self.assertEqual(_http_json(self.port, "GET", "/api/companion/feasibility?distance_m=nan", token=self.token)[0], 400)
+        self.assertEqual(_http_json(self.port, "GET", "/api/companion/feasibility?duration_s=-5", token=self.token)[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/companion/telemetry", token=self.token, body={"age_override_s": -1})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/companion/telemetry", token=self.token, body={"percent": True})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/companion/recover", token=self.token, body={"battery_percent": -10})[0], 400)
+
+    def test_events_ttl_stale_and_battery_transitions_during_recovery(self) -> None:
+        # Low + critical transitions emit even while recovery_required is True
+        self.app.companion._mark_recovery_needed("test_lockout", retries_used=1)
+        st_low, snap_low = _http_json(self.port, "POST", "/api/companion/telemetry", token=self.token, body={"percent": 20.0})
+        self.assertEqual(st_low, 200)
+        self.assertEqual(snap_low["power_state"], "recovery_needed")
+        _http_json(self.port, "POST", "/api/companion/telemetry", token=self.token, body={"percent": 10.0})
+
+        # Natural TTL staleness via age_override_s
+        _http_json(self.port, "POST", "/api/companion/telemetry", token=self.token, body={"percent": 80.0, "age_override_s": 20.0})
+        _, st_after = _http_json(self.port, "GET", "/api/companion/status", token=self.token)
+        self.assertFalse(st_after["freshness"]["fresh"])
+
+        # Rejected mission event
+        _http_json(self.port, "POST", "/api/explorer/navigate", token=self.token, body={"destination_id": "play_corner"})
+
+        # Recover, then drive return-home retry/fail/recover lifecycle
+        _http_json(self.port, "POST", "/api/companion/recover", token=self.token, body={"reason": "reset_for_events", "battery_percent": 80.0})
+        _http_json(self.port, "POST", "/api/explorer/relocalize", token=self.token, body={"x": 3.125, "y": 1.125, "yaw": 0.0, "stops": 2})
+        _, rh_ok = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token, body={"step_interval_ms": 20})
+        self._wait_job(rh_ok["job"]["job_id"])
+
+        # Unreachable home retry + failed + recovery_required + persisted across restart
+        _http_json(self.port, "POST", "/api/explorer/relocalize", token=self.token, body={"x": 3.125, "y": 1.125, "yaw": 0.0, "stops": 2})
+        for col, row in [(12, 4), (13, 4), (14, 4), (12, 8), (13, 8), (14, 8), (11, 1), (11, 2), (11, 3), (11, 4), (11, 5), (11, 6), (11, 7)]:
+            _http_json(self.port, "POST", "/api/explorer/sim/event", token=self.token, body={"event": "obstacle", "col": col, "row": row})
+        _, rh_fail = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token, body={"max_retries": 2, "retry_delay_ms": 25, "step_interval_ms": 20})
+        self._wait_job(rh_fail["job"]["job_id"])
+
+        app_restarted = PatoApp(data_dir=self.data_dir, target="virtual")
+        self.assertTrue(app_restarted.companion.get_status()["recovery_state"]["required"])
+        self.assertEqual(app_restarted.companion.get_status()["recovery_state"]["reason"], "unreachable_home")
+
+        # Manual recovery + event audit
+        _http_json(self.port, "POST", "/api/companion/recover", token=self.token, body={"reason": "operator_cleared", "battery_percent": 80.0})
+        st_rec_ev, recent = _http_json(self.port, "GET", "/api/events/recent", token=self.token)
+        self.assertEqual(st_rec_ev, 200)
+        types = {e["type"] for e in recent["events"]}
+        types.update(e["type"] for e in self.app.event_bus.history_since(0, client_id="comp-client", is_admin=True))
+        for expected in (
+            "companion.battery.low",
+            "companion.battery.critical",
+            "companion.telemetry.stale",
+            "companion.mission.rejected",
+            "companion.return_home.started",
+            "companion.return_home.retry",
+            "companion.return_home.arrived",
+            "companion.return_home.failed",
+            "companion.recovery.required",
+            "companion.recovered",
+        ):
+            self.assertIn(expected, types, f"Missing expected event {expected}; saw {sorted(types)}")
+
+    def test_fault_scenarios_mid_return_home_concurrent_busy_and_physical_refusal(self) -> None:
+        # 1. Mid-return-home localization_loss -> zero retries, recovery_required
+        _http_json(self.port, "POST", "/api/explorer/relocalize", token=self.token, body={"x": 3.125, "y": 1.125, "yaw": 0.0, "stops": 2})
+        _, rh1 = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token, body={"step_interval_ms": 120, "max_retries": 2})
+        # Concurrent return-home rejected with 409 busy
+        st_conc, conc = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token)
+        self.assertEqual(st_conc, 409)
+        self.assertEqual(conc["error"], "busy")
+        time.sleep(0.05)
+        _http_json(self.port, "POST", "/api/explorer/sim/event", token=self.token, body={"event": "localization_loss"})
+        j1 = self._wait_job(rh1["job"]["job_id"])
+        self.assertEqual(j1["status"], "failed")
+        self.assertEqual(j1["reason"], "localization_lost")
+        self.assertEqual(j1["retries_used"], 0)
+        self.assertTrue(self.app.companion.get_status()["recovery_state"]["required"])
+
+        # 2. Mid-return-home simulated disconnect -> zero retries, recovery_required
+        _http_json(self.port, "POST", "/api/companion/recover", token=self.token, body={"battery_percent": 80.0, "relocalize_pose": {"x": 3.125, "y": 1.125, "yaw": 0.0}})
+        _, rh2 = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token, body={"step_interval_ms": 120, "max_retries": 2})
+        time.sleep(0.05)
+        _http_json(self.port, "POST", "/api/explorer/sim/event", token=self.token, body={"event": "disconnect"})
+        j2 = self._wait_job(rh2["job"]["job_id"])
+        self.assertEqual(j2["status"], "failed")
+        self.assertEqual(j2["reason"], "client_disconnected")
+        self.assertEqual(j2["retries_used"], 0)
+
+        # 3. Mid-return-home heartbeat timeout disconnect -> zero retries
+        _http_json(self.port, "POST", "/api/companion/recover", token=self.token, body={"battery_percent": 80.0, "relocalize_pose": {"x": 3.125, "y": 1.125, "yaw": 0.0}})
+        _, rh3 = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token, body={"step_interval_ms": 120, "heartbeat_timeout_ms": 180, "max_retries": 2})
+        j3 = self._wait_job(rh3["job"]["job_id"])
+        self.assertEqual(j3["status"], "failed")
+        self.assertEqual(j3["reason"], "client_disconnected")
+        self.assertEqual(j3["retries_used"], 0)
+
+        # 4. Direct /api/missions/{mid}/cancel during return-home -> stopped, zero retries, no lockout
+        _http_json(self.port, "POST", "/api/companion/recover", token=self.token, body={"battery_percent": 80.0, "relocalize_pose": {"x": 3.125, "y": 1.125, "yaw": 0.0}})
+        _, rh4 = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token, body={"step_interval_ms": 120, "max_retries": 2})
+        mid4 = None
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not mid4:
+            _, jd = _http_json(self.port, "GET", f"/api/companion/return-home/{rh4['job']['job_id']}", token=self.token)
+            mid4 = jd["job"].get("last_mission_id")
+            if not mid4:
+                time.sleep(0.02)
+        self.assertIsNotNone(mid4)
+        _http_json(self.port, "POST", f"/api/missions/{mid4}/cancel", token=self.token, body={"reason": "ui_nav_cancel"})
+        j4 = self._wait_job(rh4["job"]["job_id"])
+        self.assertEqual(j4["status"], "stopped")
+        self.assertEqual(j4["retries_used"], 0)
+        self.assertFalse(self.app.companion.get_status()["recovery_state"]["required"])
+
+        # 5. Start return-home rejected 409 busy when another mission owns output
+        _, nav_busy = _http_json(self.port, "POST", "/api/explorer/navigate", token=self.token, body={"destination_id": "living_room", "step_interval_ms": 120})
+        st_busy, busy_err = _http_json(self.port, "POST", "/api/companion/return-home", token=self.token)
+        self.assertEqual(st_busy, 409)
+        self.assertEqual(busy_err["error"], "busy")
+        _http_json(self.port, "POST", "/api/stop", token=self.token, body={"reason": "cleanup"})
+        self._wait_mission(nav_busy["mission"]["mission_id"])
+
+        # 6. Physical target rejects synthetic telemetry injection with 403
+        with tempfile.TemporaryDirectory() as td:
+            phys_app = PatoApp(data_dir=Path(td) / "data", target="physical")
+            phys_srv = PatoHTTPServer(("127.0.0.1", 0), phys_app)
+            pt = threading.Thread(target=phys_srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            pt.start()
+            ptok = phys_app.auth.create_token("phys-client", ["companion", "navigate", "stop"])["token"]
+            try:
+                st_p, _ = _http_json(phys_srv.server_address[1], "POST", "/api/companion/telemetry", token=ptok, body={"percent": 50.0})
+                self.assertEqual(st_p, 403)
+                st_ev, _ = _http_json(phys_srv.server_address[1], "POST", "/api/explorer/sim/event", token=ptok, body={"event": "localization_loss"})
+                self.assertEqual(st_ev, 403)
+            finally:
+                phys_srv.shutdown()
+                phys_srv.server_close()
+                pt.join(timeout=2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

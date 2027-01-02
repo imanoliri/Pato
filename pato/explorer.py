@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import heapq
+import inspect
 import json
 import math
 import threading
@@ -187,6 +188,27 @@ def validate_map(raw: Any) -> dict[str, Any]:
             }
         )
 
+    legend_raw = raw.get("legend")
+    if legend_raw is not None and not isinstance(legend_raw, dict):
+        errors.append("legend must be an object when provided")
+        legend_val: dict[str, Any] = {".": "free", "#": "wall", "X": "threshold_no_go", "C": "cliff"}
+    else:
+        legend_val = dict(legend_raw or {".": "free", "#": "wall", "X": "threshold_no_go", "C": "cliff"})
+
+    thresholds_raw = raw.get("thresholds")
+    if thresholds_raw is not None and not isinstance(thresholds_raw, list):
+        errors.append("thresholds must be a list when provided")
+        thresholds_val: list[Any] = []
+    else:
+        thresholds_val = list(thresholds_raw or [])[:20]
+
+    landmarks_raw = raw.get("landmarks")
+    if landmarks_raw is not None and not isinstance(landmarks_raw, list):
+        errors.append("landmarks must be a list when provided")
+        landmarks_val: list[Any] = []
+    else:
+        landmarks_val = list(landmarks_raw or [])[:32]
+
     if errors:
         raise ArbitrationError(
             400,
@@ -206,10 +228,10 @@ def validate_map(raw: Any) -> dict[str, Any]:
         "width": width,
         "height": len(rows),
         "rows": rows,
-        "legend": dict(raw.get("legend") or {".": "free", "#": "wall", "X": "threshold_no_go", "C": "cliff"}),
+        "legend": legend_val,
         "destinations": destinations,
-        "thresholds": list(raw.get("thresholds") or [])[:20],
-        "landmarks": list(raw.get("landmarks") or [])[:32],
+        "thresholds": thresholds_val,
+        "landmarks": landmarks_val,
     }
 
 
@@ -612,9 +634,11 @@ class ExplorerEngine:
     def get_camera_status(self) -> dict[str, Any]:
         caps = self.adapter.describe_capabilities().get("capabilities", {})
         cam_cap = caps.get("camera", {})
+        supported = bool(cam_cap.get("supported", False))
         return {
             "evidence_class": self._evidence_class(),
-            "camera_hardware_supported": bool(cam_cap.get("supported", False)),
+            "camera_hardware_supported": supported,
+            "camera_endpoint": "/api/simulator/camera" if supported else None,
             "mode": str(cam_cap.get("mode", "unavailable")),
             "note": str(cam_cap.get("note", "No camera hardware attached.")),
             "synthetic_preview": True,
@@ -630,7 +654,10 @@ class ExplorerEngine:
         telemetry_fn = getattr(self.adapter, "telemetry", None)
         if callable(telemetry_fn):
             try:
-                tel = telemetry_fn()
+                if "peek" in inspect.signature(telemetry_fn).parameters:
+                    tel = telemetry_fn(peek=True)
+                else:
+                    tel = telemetry_fn()
                 sim_tof = {"sim_time": tel.get("sim_time"), "trunk_z": tel.get("trunk_z"), "tof": tel.get("tof")}
             except Exception:
                 sim_tof = None
@@ -704,6 +731,8 @@ class ExplorerEngine:
         stops: int = 2,
     ) -> dict[str, Any]:
         """Simulate native mapd 2-stop geometric markerless relocalization."""
+        if isinstance(stops, bool) or not isinstance(stops, int):
+            raise ArbitrationError(400, "invalid_request", "stops must be an integer.")
         with self._lock:
             map_doc = self._load_map_locked(self._active_map_id)
             candidate_x = float(hint_x) if hint_x is not None else self._pose["x"]
@@ -888,7 +917,7 @@ class ExplorerEngine:
 
     def inject_sim_event(self, event_type: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """Inject synthetic fault/obstacle events in virtual or simulated targets (refused on physical)."""
-        if self.adapter.target_mode == "physical":
+        if self.adapter.target_id == "physical" or self.adapter.target_mode == "physical":
             raise ArbitrationError(403, "forbidden", "Simulation fault injection is disabled on physical targets.")
         data = params or {}
         etype = str(event_type or "").strip().lower()
@@ -897,11 +926,18 @@ class ExplorerEngine:
             if etype == "obstacle":
                 target_cell: tuple[int, int] | None = None
                 if "col" in data and "row" in data:
+                    if not (_is_finite_number(data["col"]) and _is_finite_number(data["row"])):
+                        raise ArbitrationError(400, "invalid_request", "col and row must be finite numbers.")
                     target_cell = (int(data["col"]), int(data["row"]))
                 elif "x" in data and "y" in data:
+                    if not (_is_finite_number(data["x"]) and _is_finite_number(data["y"])):
+                        raise ArbitrationError(400, "invalid_request", "x and y must be finite numbers.")
                     target_cell = _world_to_cell(map_doc, float(data["x"]), float(data["y"]))
                 elif self._active_route and len(self._active_route) >= 2:
-                    idx = min(len(self._active_route) - 2, max(1, int(data.get("ahead_steps", 2))))
+                    ahead_raw = data.get("ahead_steps", 2)
+                    if not _is_finite_number(ahead_raw):
+                        raise ArbitrationError(400, "invalid_request", "ahead_steps must be a finite number.")
+                    idx = min(len(self._active_route) - 2, max(1, int(ahead_raw)))
                     wp = self._active_route[idx]
                     target_cell = (int(wp["col"]), int(wp["row"]))
                 else:
@@ -912,9 +948,12 @@ class ExplorerEngine:
                 self._dynamic_obstacles.clear()
                 out = {"event": "clear_obstacles", "obstacles": []}
             elif etype == "reposition":
-                rx = float(data.get("x", self._pose["x"]))
-                ry = float(data.get("y", self._pose["y"]))
-                ryaw = float(data.get("yaw", self._pose["yaw"]))
+                rx_raw = data.get("x", self._pose["x"])
+                ry_raw = data.get("y", self._pose["y"])
+                ryaw_raw = data.get("yaw", self._pose["yaw"])
+                if not (_is_finite_number(rx_raw) and _is_finite_number(ry_raw) and _is_finite_number(ryaw_raw)):
+                    raise ArbitrationError(400, "invalid_request", "Reposition x, y, and yaw must be finite numbers.")
+                rx, ry, ryaw = float(rx_raw), float(ry_raw), float(ryaw_raw)
                 self._pose = {"x": round(rx, 4), "y": round(ry, 4), "yaw": round(ryaw, 4)}
                 self._localization_state = "lost"
                 self._confidence = 0.0
@@ -1076,6 +1115,12 @@ class ExplorerEngine:
             sim_samples: list[dict[str, Any]] = []
             final_snap: dict[str, Any] | None = None
 
+            def _safe_adapter_stop() -> None:
+                try:
+                    self.adapter.stop()
+                except Exception:
+                    pass
+
             try:
                 sample0 = self._run_sim_scan_if_supported(0.0)
                 if sample0:
@@ -1098,16 +1143,19 @@ class ExplorerEngine:
                     if cancel_event.is_set() or self.arbitration.stop_epoch != epoch:
                         with self._lock:
                             reason = self._active_nav_reason or "cancelled"
+                        if reason not in ("manual_override", "client_cancel", "manual_stop", "pwa_manual_stop", "ui_nav_cancel"):
+                            _safe_adapter_stop()
                         final_snap = self.arbitration.update_mission(
                             mid,
-                            status="failed" if reason not in ("client_cancel", "manual_stop", "pwa_manual_stop") else "stopped",
+                            status="failed" if reason not in ("client_cancel", "manual_stop", "pwa_manual_stop", "ui_nav_cancel") else "stopped",
                             reason=reason,
-                            event_type="mission.failed" if reason not in ("client_cancel", "manual_stop", "pwa_manual_stop") else "mission.stopped",
+                            event_type="mission.failed" if reason not in ("client_cancel", "manual_stop", "pwa_manual_stop", "ui_nav_cancel") else "mission.stopped",
                             require_epoch=epoch,
                         )
                         return
 
                     if (time.monotonic() - started_t) > to_s:
+                        _safe_adapter_stop()
                         final_snap = self.arbitration.update_mission(
                             mid,
                             status="timed_out",
@@ -1121,6 +1169,7 @@ class ExplorerEngine:
                         with self._lock:
                             hb_age = time.monotonic() - self._active_nav_heartbeat
                         if hb_age > hb_s:
+                            _safe_adapter_stop()
                             final_snap = self.arbitration.update_mission(
                                 mid,
                                 status="failed",
@@ -1133,6 +1182,7 @@ class ExplorerEngine:
                     if companion is not None:
                         live_check = companion.check_live_safety(is_return_home=is_return_home)
                         if not live_check["safe"]:
+                            _safe_adapter_stop()
                             self.event_bus.publish(
                                 "companion.mission.interrupted",
                                 {"mission_id": mid, "reason": live_check["reason"], "details": live_check},
@@ -1151,6 +1201,7 @@ class ExplorerEngine:
 
                     with self._lock:
                         if self._localization_state not in ("localized", "bumped") or self._confidence < MIN_LOC_CONFIDENCE:
+                            _safe_adapter_stop()
                             final_snap = self.arbitration.update_mission(
                                 mid,
                                 status="failed",
@@ -1174,6 +1225,7 @@ class ExplorerEngine:
                                 mission_id=mid,
                             )
                             if replans >= max_rep:
+                                _safe_adapter_stop()
                                 final_snap = self.arbitration.update_mission(
                                     mid,
                                     status="failed",
@@ -1184,6 +1236,7 @@ class ExplorerEngine:
                                 return
                             new_plan = plan_grid_path(cur_map, cur_xy, goal_xy, self._dynamic_obstacles)
                             if not new_plan["reachable"]:
+                                _safe_adapter_stop()
                                 final_snap = self.arbitration.update_mission(
                                     mid,
                                     status="failed",
@@ -1257,11 +1310,20 @@ class ExplorerEngine:
                     cell_ok = _cell_value(cur_map, fc, fr) == "." and (fc, fr) not in self._dynamic_obstacles
                     loc_ok = self._localization_state == "localized" and self._confidence >= MIN_LOC_CONFIDENCE
                     verified = dist_err <= tol_m and cell_ok and loc_ok
+                    if verified:
+                        arrival_failure_reason = None
+                    elif dist_err > tol_m:
+                        arrival_failure_reason = "distance_exceeded"
+                    elif not cell_ok:
+                        arrival_failure_reason = "cell_blocked"
+                    else:
+                        arrival_failure_reason = "localization_not_confirmed"
                     result = {
                         "evidence_class": self._evidence_class(),
                         "destination_id": dest_id_val,
                         "destination_name": dest_label,
                         "arrival_verified": verified,
+                        "arrival_failure_reason": arrival_failure_reason,
                         "distance_error_m": round(dist_err, 4),
                         "distance_traveled_m": round(distance_traveled, 4),
                         "replans": replans,
@@ -1316,6 +1378,11 @@ class ExplorerEngine:
                         self._active_nav_dest_id = None
                         self._active_nav_cancel = None
                         self._active_route = []
+                if final_snap is None:
+                    try:
+                        final_snap = self.arbitration.get_mission(mid, client_id=client_id, is_admin=True)
+                    except Exception:
+                        pass
                 _finish_cb(final_snap)
 
         worker = threading.Thread(target=_run, name=f"pato-nav-{mid}", daemon=True)

@@ -100,8 +100,11 @@ def run_smoke(*, screenshot_path: str | None = None) -> dict:
             # 5. Explore & Companion tabs render live controls and honest docking status
             page.click("button.tab[data-tab='explore']")
             page.wait_for_selector("#explore-map-svg rect", timeout=5000)
+            page.wait_for_selector("#explore-reposition-btn", timeout=5000)
             page.click("button.tab[data-tab='companion']")
             page.wait_for_selector("#comp-docking-card", timeout=5000)
+            page.wait_for_selector("#comp-sim-depleted-btn", timeout=5000)
+            page.wait_for_selector("#comp-sim-disconnect-btn", timeout=5000)
             dock_text = page.text_content("#comp-docking-card") or ""
             assert "Unavailable" in dock_text, f"Unexpected docking card text: {dock_text!r}"
 

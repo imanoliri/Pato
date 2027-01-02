@@ -76,20 +76,33 @@ class TestPWARoutes(unittest.TestCase):
 
     def test_talk_and_play_controls_present_and_live_panels_verify(self) -> None:
         _, _, html = self._get("/")
-        for marker in (b"talk-error-policy", b"talk-mic-btn", b"talk-mute-btn", b"play-voice-btn", b"play-voice-note"):
+        for marker in (
+            b"talk-error-policy",
+            b"talk-mic-btn",
+            b"talk-mute-btn",
+            b"play-voice-btn",
+            b"play-voice-note",
+            b"explore-reposition-btn",
+            b"explore-del-dest-btn",
+            b"comp-sim-depleted-btn",
+            b"comp-sim-disconnect-btn",
+        ):
             self.assertIn(marker, html)
         _, _, api_js = self._get("/js/api.js")
         for ev in (b"conversation.interrupted", b"conversation.feedback_ignored", b"playground.voice.ignored", b"playground.stopped"):
             self.assertIn(ev, api_js)
         node_bin = shutil.which("node")
         if node_bin:
-            script = Path(__file__).resolve().parent / "pwa_panels_verify.mjs"
-            proc = subprocess.run([node_bin, str(script)], capture_output=True, text=True, timeout=30, check=False)
-            self.assertEqual(proc.returncode, 0, f"PWA panels verify failed: {proc.stdout}\n{proc.stderr}")
-            summary = json.loads(proc.stdout.strip().splitlines()[-1])
-            self.assertTrue(summary["ok"])
-            self.assertTrue(summary["talk_ok"])
-            self.assertTrue(summary["play_ok"])
+            for script_name, keys in (
+                ("pwa_panels_verify.mjs", ("ok", "talk_ok", "play_ok")),
+                ("pwa_explorer_companion_verify.mjs", ("ok", "explore_ok", "companion_ok")),
+            ):
+                script = Path(__file__).resolve().parent / script_name
+                proc = subprocess.run([node_bin, str(script)], capture_output=True, text=True, timeout=30, check=False)
+                self.assertEqual(proc.returncode, 0, f"{script_name} failed: {proc.stdout}\n{proc.stderr}")
+                summary = json.loads(proc.stdout.strip().splitlines()[-1])
+                for key in keys:
+                    self.assertTrue(summary[key], f"{script_name} returned falsy {key}: {summary}")
 
 
 if __name__ == "__main__":

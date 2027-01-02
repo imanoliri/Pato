@@ -159,13 +159,13 @@ Requires scope `navigate` (or `admin`). Works independently of `conversation` or
 - `POST /api/explorer/maps` / `POST /api/explorer/maps/import` — validate and save `pato.map.v1` into `$PATO_DATA_DIR/maps/`
 - `POST /api/explorer/maps/{map_id}/select` — switch active map and reset to `home`
 - `POST /api/explorer/maps/{map_id}/destinations` & `DELETE /api/explorer/maps/{map_id}/destinations/{dest_id}` — manage named destinations on free `.` cells
-- `GET /api/explorer/camera/status` & `GET /api/explorer/camera/frame` — honest camera status + synthetic ToF rays (+ live MuJoCo `tof` when active)
-- `POST /api/explorer/relocalize` — markerless 2-stop geometric relocalization (`off_map` refusal on blocked/out-of-bounds pose)
-- `POST /api/explorer/plan` — A* route preview avoiding `#`, `X` (`>=2 cm` threshold no-go), `C` (cliff), and dynamic obstacles
-- `POST /api/explorer/navigate` — verified destination navigation (`409 localization_lost`, `422 route_unreachable`, `409 busy`, `409 stale_epoch`)
+- `GET /api/explorer/camera/status` & `GET /api/explorer/camera/frame` — honest camera status (including `camera_endpoint` when supported) + synthetic ToF rays (+ non-waking `peek=True` live MuJoCo `tof` when active)
+- `POST /api/explorer/relocalize` — markerless 2-stop geometric relocalization (`off_map` refusal on blocked/out-of-bounds pose; rejects boolean/non-integer `stops` with `400`)
+- `POST /api/explorer/plan` — A* route preview avoiding `#`, `X` (`>=2 cm` threshold no-go), `C` (cliff), and dynamic obstacles (`400` on invalid numeric inputs)
+- `POST /api/explorer/navigate` — verified destination navigation (`409 localization_lost`, `422 route_unreachable`, `409 busy`, `409 stale_epoch`; reports `arrival_failure_reason` on unverified arrival and halts adapter best-effort on internal safety faults)
 - `POST /api/explorer/navigate/{mission_id}/heartbeat` — disconnect watchdog heartbeat
 - `POST /api/explorer/teleop` — bounded manual control (`vx`, `vy`, `vyaw` clamped) with immediate autonomous override & deadman timer
-- `POST /api/explorer/sim/event` — synthetic obstacle/reposition/bump/loss/disconnect/pickup/fall injection (disabled `403` on `physical`)
+- `POST /api/explorer/sim/event` — synthetic obstacle/reposition/bump/loss/disconnect/pickup/fall injection (validates finite numeric fields with `400`; disabled `403` on `physical`)
 
 ## Autonomous Companion (`pato.energy_policy.v1`, P7)
 
@@ -173,7 +173,7 @@ Requires scope `companion` (or `admin`). Strictly separates returning to named d
 
 - `GET /api/companion/status` — battery (`volts`, `percent`, `mocked`, `charging_state: "unsupported"`), freshness (`fresh`, `age_s`, `ttl_s`), `power_state`, `recovery_state`, docking flags, and policy
 - `GET /api/companion/docking` — upstream-grounded docking investigation (`pollen-robotics/microduck@40f02ee9`, API v79) and required supervised hardware evidence checklist
-- `GET /api/companion/feasibility` & `POST /api/companion/feasibility` — check mission energy/freshness/reachability feasibility
-- `POST /api/companion/telemetry` — update telemetry (virtual/simulator only; rejects synthetic injection on `physical`); interrupts active Explorer missions immediately on `battery_critical`, `battery_depleted_safe_park`, or `telemetry_stale`
-- `POST /api/companion/return-home` & `GET /api/companion/return-home/{job_id}` — bounded retry return-home coordinator (`physical_charging: false`, `docking_supported: false`)
-- `POST /api/companion/recover` — supervised manual recovery clearing safe-park lockout and persisting recovery history
+- `GET /api/companion/feasibility` & `POST /api/companion/feasibility` — check mission energy/freshness/reachability feasibility (`GET` accepts optional non-negative finite `distance_m`, `duration_s`, `destination_id`, `kind`, `is_return_home` query parameters)
+- `POST /api/companion/telemetry` — update telemetry (virtual/simulator only; validates non-negative finite `volts`/`percent`/`age_override_s` with `400`; rejects synthetic injection on `physical` with `403`); emits battery-level transitions even during recovery lockout and interrupts active Explorer missions immediately on `battery_critical`, `battery_depleted_safe_park`, or `telemetry_stale`
+- `POST /api/companion/return-home` & `GET /api/companion/return-home/{job_id}` — bounded retry return-home coordinator (`409 busy` when another job or mission owns output; treats `/api/stop` and direct mission cancel as clean `stopped` with zero retries; `physical_charging: false`, `docking_supported: false`)
+- `POST /api/companion/recover` — supervised manual recovery clearing safe-park lockout and persisting recovery history (validates non-negative finite `battery_percent`/`battery_volts`)

@@ -30,6 +30,9 @@
 # Run full unit/contract test suite (virtual + mocked sim adapter)
 python3 -m unittest discover -s tests -v
 
+# Run live ES-module PWA checks for Explore & Companion (zero npm dependencies)
+node tests/pwa_explorer_companion_verify.mjs
+
 # Run headless mobile PWA smoke test (virtual)
 uv --offline run --no-project --with playwright python scripts/smoke_hello_pato.py
 
@@ -50,7 +53,7 @@ Open the PWA and use the **Explore** and **Companion** tabs alongside **Home**, 
 
 | Environment | Evidence Verified | Status | Notes |
 | --- | --- | --- | --- |
-| **Virtual** (`target=virtual` + headless Chromium) | `python3 -m unittest discover -s tests -v`: **38/38 OK** (25.959s); `smoke_hello_pato.py`: **OK** (19 capabilities rendered, Explore/Companion tabs OK, embed OK, 0 console/page errors) | Verified | Uses synthetic map & mocked battery telemetry |
+| **Virtual** (`target=virtual` + Node ES-module PWA verify + prior Chromium smoke) | `python3 -m unittest discover -s tests -v` (includes `tests/pwa_panels_verify.mjs` & `tests/pwa_explorer_companion_verify.mjs`); prior PR #29 Chromium `smoke_hello_pato.py` (**OK**, 19 capabilities rendered, 0 console/page errors) | Verified | Uses synthetic map & mocked battery telemetry; headless Chromium not installed on current host |
 | **Physics-Simulated** (`target=simulator` + MuJoCo `4.2.0` `duck-body` @ `5cb94acc`) | `sim_explorer_companion_verify.py --skip-setup`: **OK** (`arrival_verified: true`, `replans: 1`, `physics_sim_samples: 3`, `last_sim_time: 0.84`, `manual_override_ok: true`, `torque_disabled_on_stop: true`, `stale_epoch_rejected_409: true`, `low_battery_rejected_422: true`, `return_home_arrived_verified: true`, `physical_charging: false`, `unreachable_home_retries_used: 2`, `manual_recovery_ok: true`, `automatic_docking_supported: false`); `sim_probe.py --skip-setup`: **OK** | Verified | **NOT** full `robotd --sim` bipedal walking; battery constants mocked (`7.4 V`, `32 °C`) |
 | **Physical Microduck** (`target=physical`) | Real locomotion, carpets, 1.5 cm / 3 cm thresholds, pickup/fall, real NP-F550 voltage sag, cliff guard, dock contact, actual charging current | **Pending hardware** | Explicitly exposed as `unavailable` / unverified |
 
