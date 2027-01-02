@@ -8,7 +8,16 @@
 python3 -m unittest discover -s tests -v
 ```
 
-Covers storage isolation & verified backup/restore, auth/scopes, capabilities, arbitration (`409 busy`, `stop_epoch`, restart reconciliation), PWA assets/CSP, Performer scripts, Storyteller loader/SSRF/dragon story branches, Conversation isolation/stale-reply/provider-loss, Playground idempotency/repeat-without-rerolling/zero-profiles, Explorer maps/relocalization/replanning/watchdogs/teleop, and Autonomous Companion energy/freshness/live-interruption/bounded-retries/recovery/docking honesty.
+Covers storage isolation & verified backup/restore, auth/scopes, capabilities, arbitration (`409 busy`, `stop_epoch`, restart reconciliation), PWA assets/CSP + live Talk/Play ES-module panel verification (`tests/pwa_panels_verify.mjs` via Node when available), Performer scripts, Storyteller loader/SSRF/dragon story branches, Conversation explicit mic/permission denial/echo suppression/barge-in/isolation/latency/disconnect/stale-reply/provider-loss, Playground Storyteller-schema reuse/inline & prompt overrides/idempotency/paused-guard/repeat-without-rerolling/optional voice cues/zero-surprise provider loss/zero-profiles, Explorer maps/relocalization/replanning/watchdogs/teleop, and Autonomous Companion energy/freshness/live-interruption/bounded-retries/recovery/docking honesty.
+
+## Node PWA Talk & Play Panel Check (Zero npm Dependencies)
+
+```bash
+node --check web/js/api.js web/js/app.js web/js/duck.js web/js/explorer_companion.js web/js/panels.js web/js/speech.js
+node tests/pwa_panels_verify.mjs
+```
+
+Exercises the real `web/js/api.js` and `web/js/panels.js` ES modules against an ephemeral local `PatoHTTPServer` with mocked DOM + `SpeechRecognition` (evidence class: `virtual`).
 
 ## Physics-Simulated Explorer & Companion Verification
 

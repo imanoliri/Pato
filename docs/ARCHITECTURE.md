@@ -25,6 +25,9 @@ Pato is a standalone, open-source local service implemented with Python `>=3.12`
 | `pato/events.py` | Thread-safe SSE `EventBus` with session isolation and non-replaying diagnostics buffer |
 | `pato/arbitration.py` | Single-output lock, `stop_epoch`, boot reconciliation, `hello_pato` mission runner |
 | `pato/server.py` | `ThreadingHTTPServer` HTTP JSON API, SSE stream, static PWA serving |
+| `pato/conversation.py` | P4 Conversation: explicit mic, permission/disconnect handling, echo suppression, barge-in, latency stats, global stop hook |
+| `pato/providers.py` | Pluggable conversation providers (`deterministic_local`, `external_agent`, optional SSRF-checked `webhook`) |
+| `pato/playground.py` | P5 Playground: reusable `pato.activity.v1` flows validated against `pato.story.v1`, inline/prompt overrides, optional safe voice cues |
 | `pato/explorer.py` | P6 Explorer: private maps, A* replanning, 2-stop markerless relocalization, bounded teleop, destination nav |
 | `pato/companion.py` | P7 Autonomous Companion: energy policy, freshness gating, return-home bounded retries, recovery & docking honesty |
 | `pato/__main__.py` | CLI (`serve`, `backup`, `restore`, `tokens`) |

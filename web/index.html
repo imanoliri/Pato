@@ -196,6 +196,13 @@
           <option value="external_agent">External Agent (session-scoped)</option>
         </select>
       </div>
+      <div class="field-group">
+        <label for="talk-error-policy">On provider loss</label>
+        <select id="talk-error-policy">
+          <option value="quiet_exit">Quiet exit on provider loss</option>
+          <option value="local_fallback">Explicit local fallback</option>
+        </select>
+      </div>
       <div class="control-row">
         <button id="talk-mic-btn" type="button" class="btn-primary">Start Listening</button>
         <button id="talk-mute-btn" type="button" class="btn-secondary">Mute</button>
@@ -227,8 +234,10 @@
       <div class="control-row">
         <button id="play-pause-btn" type="button" class="btn-small">Pause</button>
         <button id="play-resume-btn" type="button" class="btn-small">Resume</button>
+        <button id="play-voice-btn" type="button" class="btn-small">Voice Cue: Off</button>
         <button id="play-abandon-btn" type="button" class="btn-small">Quiet Finish</button>
       </div>
+      <p id="play-voice-note" class="hint">Optional voice cues off by default.</p>
       <div class="status-line">
         <span id="play-round-label">Ready</span>
         <strong id="play-state-label">idle</strong>

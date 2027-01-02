@@ -417,6 +417,7 @@ export function initStoryPanel({ api, speech, duck, speechBubble }) {
 
 export function initTalkPanel({ api, speech, duck }) {
   const providerSel = document.getElementById("talk-provider-select");
+  const errorPolicySel = document.getElementById("talk-error-policy");
   const micBtn = document.getElementById("talk-mic-btn");
   const muteBtn = document.getElementById("talk-mute-btn");
   const closeBtn = document.getElementById("talk-close-btn");
@@ -432,6 +433,7 @@ export function initTalkPanel({ api, speech, duck }) {
   let listening = false;
   let muted = false;
   let recognition = null;
+  let recognitionActive = false;
 
   function renderMic() {
     if (muted) {
@@ -456,20 +458,33 @@ export function initTalkPanel({ api, speech, duck }) {
     if (sessionId) return sessionId;
     const res = await api.request("POST", "/api/conversation/sessions", {
       provider_id: providerSel.value || "deterministic_local",
-      on_provider_error: "quiet_exit",
+      on_provider_error: errorPolicySel?.value || "quiet_exit",
+      channel: "pwa",
     });
     sessionId = res.session.session_id;
     return sessionId;
   }
 
   function stopRecognition() {
+    recognitionActive = false;
     if (recognition) {
+      const rec = recognition;
+      recognition = null;
       try {
-        recognition.stop();
+        rec.stop();
       } catch (_err) {
         // ignore
       }
-      recognition = null;
+    }
+  }
+
+  async function syncMicOff(permissionState) {
+    listening = false;
+    renderMic();
+    if (sessionId) {
+      const payload = { listening: false };
+      if (permissionState) payload.permission_state = permissionState;
+      await api.request("POST", `/api/conversation/sessions/${sessionId}/mic`, payload).catch(() => {});
     }
   }
 
@@ -491,25 +506,42 @@ export function initTalkPanel({ api, speech, duck }) {
         const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (Rec) {
           const startedAt = performance.now();
-          recognition = new Rec();
-          recognition.lang = "en-US";
-          recognition.interimResults = false;
-          recognition.onresult = async (evt) => {
+          const rec = new Rec();
+          recognition = rec;
+          recognitionActive = true;
+          rec.lang = "en-US";
+          rec.interimResults = false;
+          rec.onresult = async (evt) => {
             const transcript = evt.results?.[0]?.[0]?.transcript || "";
             const sttMs = Math.round(performance.now() - startedAt);
             if (transcript) {
-              await sendUtterance(transcript, sttMs, false);
+              await sendUtterance(transcript, sttMs, false, "voice");
             }
           };
-          recognition.onerror = () => {
-            noteEl.textContent = "Browser speech recognition unavailable or denied; use the text box below.";
+          rec.onerror = async (evt) => {
+            stopRecognition();
+            const errCode = String(evt?.error || "");
+            const denied = errCode === "not-allowed" || errCode === "service-not-allowed";
+            noteEl.textContent = denied
+              ? "Microphone permission denied; use the text box below."
+              : "Browser speech recognition unavailable; use the text box below.";
+            duck.apply("idle", "calm");
+            await syncMicOff(denied ? "denied" : "unavailable");
           };
-          recognition.onend = () => {
+          rec.onend = async () => {
+            const wasActive = recognitionActive;
             recognition = null;
+            recognitionActive = false;
+            if (wasActive && listening) {
+              await syncMicOff();
+            }
           };
           try {
-            recognition.start();
+            rec.start();
           } catch (_err) {
+            stopRecognition();
+            await syncMicOff("unavailable");
+            duck.apply("idle", "calm");
             noteEl.textContent = "Mic permission unavailable; use the text box below.";
           }
         } else {
@@ -553,7 +585,7 @@ export function initTalkPanel({ api, speech, duck }) {
     renderMic();
   });
 
-  async function sendUtterance(text, sttMs = 0, explicitText = true) {
+  async function sendUtterance(text, sttMs = 0, explicitText = true, source = "text") {
     speech.unlock();
     try {
       const sid = await ensureSession();
@@ -561,12 +593,17 @@ export function initTalkPanel({ api, speech, duck }) {
         text,
         stt_ms: sttMs,
         explicit_text_turn: explicitText,
+        source,
       });
       if (res.latency_ms) {
         latencyLabel.textContent = `latency: ${res.latency_ms.total_turn_ms} ms`;
       }
       if (res.status === "quiet_exit") {
         noteEl.textContent = "Provider unavailable — exited quietly.";
+      } else if (res.status === "ignored_feedback") {
+        noteEl.textContent = "Ignored acoustic echo from Pato's own reply.";
+      } else if (res.status === "ignored_silence") {
+        noteEl.textContent = "Silence ignored.";
       } else if (res.status === "awaiting_external_reply") {
         noteEl.textContent = `Awaiting external client reply for turn ${res.turn_id}…`;
       }
@@ -579,17 +616,35 @@ export function initTalkPanel({ api, speech, duck }) {
     e.preventDefault();
     const val = textInput.value.trim();
     textInput.value = "";
-    await sendUtterance(val, 0, true);
+    await sendUtterance(val, 0, true, "text");
   });
 
-  providerSel.addEventListener("change", async () => {
+  async function resetSession() {
+    stopRecognition();
     if (sessionId) {
       await api.request("POST", `/api/conversation/sessions/${sessionId}/close`).catch(() => {});
       sessionId = null;
       listening = false;
+      muted = false;
       renderMic();
     }
-  });
+  }
+
+  providerSel.addEventListener("change", resetSession);
+  if (errorPolicySel) {
+    errorPolicySel.addEventListener("change", resetSession);
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("offline", () => {
+      if (listening || recognition) {
+        stopRecognition();
+        listening = false;
+        renderMic();
+        noteEl.textContent = "Offline — microphone paused cleanly.";
+      }
+    });
+  }
 
   function onEvent(ev) {
     if (ev.type === "system.stopped") {
@@ -598,8 +653,29 @@ export function initTalkPanel({ api, speech, duck }) {
       renderMic();
       return;
     }
-    if (ev.type === "conversation.reply" && ev.payload?.latency_ms) {
-      latencyLabel.textContent = `latency: ${ev.payload.latency_ms.total_turn_ms} ms`;
+    if (ev.type === "conversation.disconnected") {
+      stopRecognition();
+      listening = false;
+      renderMic();
+      noteEl.textContent = "Disconnected — microphone turned off.";
+      return;
+    }
+    if (ev.type === "conversation.reply") {
+      // Acoustic feedback prevention: stop active mic recognition while Pato speaks
+      if (recognition) {
+        stopRecognition();
+        listening = false;
+        renderMic();
+      }
+      if (ev.payload?.latency_ms) {
+        latencyLabel.textContent = `latency: ${ev.payload.latency_ms.total_turn_ms} ms`;
+      }
+      return;
+    }
+    if (ev.type === "mission.progress" && ev.payload?.action?.text && recognition) {
+      stopRecognition();
+      listening = false;
+      renderMic();
     }
   }
 
@@ -615,6 +691,8 @@ export function initPlayPanel({ api, speech }) {
   const doneBtn = document.getElementById("play-done-btn");
   const pauseBtn = document.getElementById("play-pause-btn");
   const resumeBtn = document.getElementById("play-resume-btn");
+  const voiceBtn = document.getElementById("play-voice-btn");
+  const voiceNote = document.getElementById("play-voice-note");
   const abandonBtn = document.getElementById("play-abandon-btn");
   const roundLabel = document.getElementById("play-round-label");
   const stateLabel = document.getElementById("play-state-label");
@@ -628,9 +706,38 @@ export function initPlayPanel({ api, speech }) {
 
   let sessionId = null;
   let localSeq = 0;
+  let voiceSeq = 0;
+  let currentRoundIndex = 0;
+  let currentEpoch = null;
+  let voiceListening = false;
+  let voiceRec = null;
+
+  function renderVoice() {
+    if (voiceBtn) {
+      voiceBtn.textContent = voiceListening ? "Voice Cue: On" : "Voice Cue: Off";
+    }
+  }
+
+  function stopVoiceRec() {
+    if (voiceRec) {
+      const r = voiceRec;
+      voiceRec = null;
+      try {
+        r.stop();
+      } catch (_err) {
+        // ignore
+      }
+    }
+  }
 
   function render(s) {
     if (!s) return;
+    if (typeof s.round_index === "number") currentRoundIndex = s.round_index;
+    if (typeof s.epoch === "number") currentEpoch = s.epoch;
+    if (typeof s.voice_listening === "boolean") {
+      voiceListening = s.voice_listening;
+      renderVoice();
+    }
     roundLabel.textContent = s.state === "finished" ? "Finished!" : `${s.round_title} (${s.round_index + 1}/${s.round_total})`;
     stateLabel.textContent = s.state;
     if (s.clue || s.offline_action) {
@@ -665,15 +772,29 @@ export function initPlayPanel({ api, speech }) {
     }
   }
 
+  async function syncVoiceOff(permissionState) {
+    stopVoiceRec();
+    voiceListening = false;
+    renderVoice();
+    if (sessionId) {
+      const body = { listening: false };
+      if (permissionState) body.permission_state = permissionState;
+      await api.request("POST", `/api/playground/sessions/${sessionId}/voice`, body).catch(() => {});
+    }
+  }
+
   startBtn.addEventListener("click", async () => {
     speech.unlock();
+    stopVoiceRec();
     const aid = selectEl.value;
     if (!aid) return;
     localSeq = 0;
+    voiceSeq = 0;
     try {
       const res = await api.request("POST", "/api/playground/start", { activity_id: aid });
       sessionId = res.session.playground_session_id;
       render(res.session);
+      if (voiceNote) voiceNote.textContent = "Optional voice cues off by default.";
     } catch (err) {
       stateLabel.textContent = err.message;
     }
@@ -710,6 +831,8 @@ export function initPlayPanel({ api, speech }) {
       const res = await api.request("POST", `/api/playground/sessions/${sessionId}/advance`, {
         idempotency_key: key,
         action_seq: localSeq,
+        expected_epoch: currentEpoch ?? api.stopEpoch,
+        expected_round_index: currentRoundIndex,
       });
       render(res.session);
     } catch (err) {
@@ -719,6 +842,7 @@ export function initPlayPanel({ api, speech }) {
 
   pauseBtn.addEventListener("click", async () => {
     speech.stop();
+    stopVoiceRec();
     if (!sessionId) return;
     try {
       const res = await api.request("POST", `/api/playground/sessions/${sessionId}/pause`);
@@ -738,27 +862,128 @@ export function initPlayPanel({ api, speech }) {
     }
   });
 
+  if (voiceBtn) {
+    voiceBtn.addEventListener("click", async () => {
+      speech.unlock();
+      if (!sessionId) {
+        if (voiceNote) voiceNote.textContent = "Start an activity before enabling voice cues.";
+        return;
+      }
+      const next = !voiceListening;
+      try {
+        const res = await api.request("POST", `/api/playground/sessions/${sessionId}/voice`, { listening: next });
+        render(res.session);
+        if (res.session.voice_listening) {
+          const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (Rec) {
+            const rec = new Rec();
+            voiceRec = rec;
+            rec.lang = "en-US";
+            rec.interimResults = false;
+            rec.onresult = async (evt) => {
+              const phrase = evt.results?.[0]?.[0]?.transcript || "";
+              if (!phrase || !sessionId) return;
+              voiceSeq += 1;
+              try {
+                const vres = await api.request("POST", `/api/playground/sessions/${sessionId}/voice-cue`, {
+                  text: phrase,
+                  idempotency_key: `${sessionId}-voice-${voiceSeq}`,
+                  expected_epoch: currentEpoch ?? api.stopEpoch,
+                  expected_round_index: currentRoundIndex,
+                });
+                if (vres.session) render(vres.session);
+                if (voiceNote) {
+                  voiceNote.textContent =
+                    vres.status === "ignored_unrecognized"
+                      ? "Voice cue ignored (unrecognized; no surprise action)."
+                      : vres.status === "provider_unavailable_no_action"
+                        ? "Voice provider unavailable — no action taken."
+                        : `Voice cue: ${vres.action || vres.status}`;
+                }
+              } catch (err) {
+                if (voiceNote) voiceNote.textContent = err.message;
+              }
+            };
+            rec.onerror = async (evt) => {
+              const denied = String(evt?.error || "") === "not-allowed" || String(evt?.error || "") === "service-not-allowed";
+              await syncVoiceOff(denied ? "denied" : "unavailable");
+              if (voiceNote) {
+                voiceNote.textContent = denied
+                  ? "Mic denied — use tap buttons instead."
+                  : "Voice recognition unavailable — use tap buttons instead.";
+              }
+            };
+            rec.onend = () => {
+              voiceRec = null;
+            };
+            try {
+              rec.start();
+              if (voiceNote) voiceNote.textContent = "Listening for repeat, hint, done, pause, or stop.";
+            } catch (_err) {
+              await syncVoiceOff("unavailable");
+              if (voiceNote) voiceNote.textContent = "Mic unavailable — use tap buttons instead.";
+            }
+          } else if (voiceNote) {
+            voiceNote.textContent = "Voice cue mode active (no browser SpeechRecognition; use tap buttons).";
+          }
+        } else {
+          stopVoiceRec();
+          if (voiceNote) voiceNote.textContent = "Optional voice cues off.";
+        }
+      } catch (err) {
+        if (voiceNote) voiceNote.textContent = err.message;
+      }
+    });
+  }
+
   abandonBtn.addEventListener("click", async () => {
     speech.stop();
+    stopVoiceRec();
     if (!sessionId) {
       stateLabel.textContent = "abandoned";
+      voiceListening = false;
+      renderVoice();
       return;
     }
     try {
       const res = await api.request("POST", `/api/playground/sessions/${sessionId}/abandon`);
       render(res.session);
       sessionId = null;
+      voiceListening = false;
+      renderVoice();
     } catch (err) {
       stateLabel.textContent = err.message;
     }
   });
 
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("offline", () => {
+      if (voiceListening || voiceRec) {
+        stopVoiceRec();
+        voiceListening = false;
+        renderVoice();
+        if (voiceNote) voiceNote.textContent = "Offline — voice cues paused.";
+      }
+    });
+  }
+
   function onEvent(ev) {
-    if (ev.type === "system.stopped") {
+    if (ev.type === "system.stopped" || ev.type === "playground.stopped") {
+      stopVoiceRec();
+      voiceListening = false;
+      renderVoice();
       if (sessionId) {
         stateLabel.textContent = "stopped";
         sessionId = null;
       }
+      return;
+    }
+    if (ev.type === "playground.voice.ignored") {
+      if (voiceNote) voiceNote.textContent = "Voice cue ignored (no surprise action).";
+      return;
+    }
+    if (ev.type === "playground.voice.provider_unavailable") {
+      if (voiceNote) voiceNote.textContent = "Voice provider unavailable — no action taken.";
       return;
     }
     if (ev.type.startsWith("playground.") && ev.payload && (!sessionId || ev.payload.playground_session_id === sessionId)) {
