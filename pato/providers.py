@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
@@ -130,7 +131,12 @@ class WebhookProvider(ConversationProvider):
 def default_providers() -> dict[str, ConversationProvider]:
     det = DeterministicLocalProvider()
     ext = ExternalAgentProvider()
-    return {
+    out: dict[str, ConversationProvider] = {
         det.provider_id: det,
         ext.provider_id: ext,
     }
+    webhook_url = os.environ.get("PATO_CONVERSATION_WEBHOOK_URL", "").strip()
+    if webhook_url:
+        wh = WebhookProvider(url=webhook_url)
+        out[wh.provider_id] = wh
+    return out

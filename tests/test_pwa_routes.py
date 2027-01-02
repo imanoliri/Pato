@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -67,10 +69,27 @@ class TestPWARoutes(unittest.TestCase):
         self.assertIn(b"queued: false", sw_body)
 
     def test_js_modules_served(self) -> None:
-        for asset in ("/styles.css", "/js/api.js", "/js/duck.js", "/js/speech.js", "/js/explorer_companion.js", "/js/app.js"):
+        for asset in ("/styles.css", "/js/api.js", "/js/duck.js", "/js/speech.js", "/js/panels.js", "/js/explorer_companion.js", "/js/app.js"):
             st, _, body = self._get(asset)
             self.assertEqual(st, 200)
             self.assertGreater(len(body), 100)
+
+    def test_talk_and_play_controls_present_and_live_panels_verify(self) -> None:
+        _, _, html = self._get("/")
+        for marker in (b"talk-error-policy", b"talk-mic-btn", b"talk-mute-btn", b"play-voice-btn", b"play-voice-note"):
+            self.assertIn(marker, html)
+        _, _, api_js = self._get("/js/api.js")
+        for ev in (b"conversation.interrupted", b"conversation.feedback_ignored", b"playground.voice.ignored", b"playground.stopped"):
+            self.assertIn(ev, api_js)
+        node_bin = shutil.which("node")
+        if node_bin:
+            script = Path(__file__).resolve().parent / "pwa_panels_verify.mjs"
+            proc = subprocess.run([node_bin, str(script)], capture_output=True, text=True, timeout=30, check=False)
+            self.assertEqual(proc.returncode, 0, f"PWA panels verify failed: {proc.stdout}\n{proc.stderr}")
+            summary = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertTrue(summary["ok"])
+            self.assertTrue(summary["talk_ok"])
+            self.assertTrue(summary["play_ok"])
 
 
 if __name__ == "__main__":

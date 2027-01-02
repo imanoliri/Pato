@@ -88,32 +88,40 @@ Built directly on top of Performer. Accepts JSON (`pato.story.v1`), structured t
 - `POST /api/stories/sessions/{session_id}/next|pause|resume|stop` — manual page turn, pause, resume, quiet stop
 
 
-## Conversation (`P4.1`)
+## Conversation (`P4`)
 
-Explicit mic activation (`listening: false` by default), visible listening indicator, mute control, zero passive listening, zero default transcript persistence on disk, session-scoped event/client isolation (`403` to other clients), stale reply rejection (`409 stale_reply`), and Performer-routed expressive replies.
+Explicit mic activation (`listening: false` by default), visible listening indicator, mute control, permission-denied fallback (`permission_state`), acoustic echo/feedback suppression (`ignored_feedback`), barge-in interruption, global `/api/stop` listener reset, zero passive listening, zero default transcript persistence on disk, session-scoped event/client isolation (`403` to other clients), stale reply rejection (`409 stale_reply`), disconnect cancellation, real external-agent latency stats, and Performer-routed expressive replies.
 
-- `GET /api/conversation/providers` — list pluggable providers (`deterministic_local`, `external_agent`)
-- `POST /api/conversation/sessions` — create session (`provider_id`, `on_provider_error`: `quiet_exit` default or `local_fallback`)
-- `GET /api/conversation/sessions/{session_id}` — inspect owned session state & last turn latency
-- `POST /api/conversation/sessions/{session_id}/mic` — explicit `{listening, muted}` toggle
-- `POST /api/conversation/sessions/{session_id}/utterance` — submit explicit utterance (`ignored_silence` on empty text)
-- `POST /api/conversation/sessions/{session_id}/reply` — external client reply for active `turn_id` and `expected_epoch`
+- `GET /api/conversation/providers` — list pluggable providers (`deterministic_local`, `external_agent`, plus optional `webhook` when `PATO_CONVERSATION_WEBHOOK_URL` is configured)
+- `POST /api/conversation/sessions` — create session (`provider_id`, `on_provider_error`: `quiet_exit` default or `local_fallback`, `channel`, `provider_timeout_ms`)
+- `GET /api/conversation/sessions/{session_id}` — inspect owned session state, `permission_state`, `disconnected`, `speaking`, and ephemeral `latency_stats` (`turns`, `last_ms`, `avg_total_ms`, `max_total_ms`)
+- `POST /api/conversation/sessions/{session_id}/mic` — explicit `{listening, muted, permission_state}` toggle (`denied`/`unavailable` forces `listening: false`)
+- `POST /api/conversation/sessions/{session_id}/utterance` — submit explicit utterance (`ignored_silence` on empty text, `ignored_feedback` on self-output echo, optional `interrupt: true` barge-in canceling the session's active reply, `source`: `voice`|`text`)
+- `POST /api/conversation/sessions/{session_id}/reply` — external client reply for active `turn_id` and `expected_epoch` (records real `provider_ms` and `total_turn_ms`)
+- `POST /api/conversation/sessions/{session_id}/disconnect` — cancel active output, disable mic, mark disconnected, reject late replies (`409 stale_reply`)
+- `POST /api/conversation/sessions/{session_id}/provider-loss` — handle external provider drop (`quiet_exit` default or explicit `local_fallback`)
 - `POST /api/conversation/sessions/{session_id}/close` — close session and clear ephemeral state
 
+SSE events (session-scoped): `conversation.session.started`, `conversation.mic.state`, `conversation.utterance`, `conversation.reply`, `conversation.interrupted`, `conversation.feedback_ignored`, `conversation.disconnected`, `conversation.provider_unavailable`, `conversation.session.closed`.
 
-## Playground (`pato.activity.v1`, P5.1)
 
-Reusable `invitation -> clue -> offline_action -> hint -> finish / quiet_abandonment` primitives built on top of Storyteller and Performer (zero duplicated story engine, zero personal profile persistence).
+## Playground (`pato.activity.v1`, P5)
+
+Reusable `invitation -> clue -> offline_action -> hint -> finish / quiet_abandonment` primitives built on top of Storyteller (`pato.story.v1` schema validated on every session start) and Performer (zero duplicated story engine, zero personal profile persistence).
 
 - `GET /api/playground/activities` — list built-in synthetic (`sunbeam_treasure_hunt`, `cloud_spotter_lab`) and saved private activities
 - `GET /api/playground/activities/{activity_id}` — fetch full activity definition
 - `POST /api/playground/activities` — validate and save activity JSON into `$PATO_DATA_DIR/activities/`
-- `POST /api/playground/start` — start session with deterministic clue selection (`seed` fixed per session)
-- `GET /api/playground/sessions/{session_id}` — inspect active round, clue, offline action, hints
-- `POST /api/playground/sessions/{session_id}/repeat-clue` — repeat exact clue without rerolling
-- `POST /api/playground/sessions/{session_id}/hint` — play next optional hint without advancing round
-- `POST /api/playground/sessions/{session_id}/advance` — idempotent advance (`idempotency_key` / `action_seq` prevents rapid-tap skips)
+- `POST /api/playground/start` — start session from `activity_id` or inline `activity` with optional `prompt_overrides` (`invitation`, `finish`, `finish_offline_prompt`, `quiet_abandonment`, `title`), optional `voice_enabled` / `provider_id` / `on_provider_error`, and deterministic clue selection (`seed` fixed per session)
+- `GET /api/playground/sessions/{session_id}` — inspect active round, clue, offline action, hints, `story_schema`, `compiled_chapter_count`, and voice state
+- `POST /api/playground/sessions/{session_id}/repeat-clue` — repeat exact clue without rerolling (`409 session_paused` while paused)
+- `POST /api/playground/sessions/{session_id}/hint` — play next optional hint without advancing round (`409 session_paused` while paused)
+- `POST /api/playground/sessions/{session_id}/advance` — idempotent advance (`idempotency_key` / `action_seq` prevents rapid-tap skips; `expected_epoch` / `expected_round_index` reject stale inputs; `409 session_paused` while paused)
+- `POST /api/playground/sessions/{session_id}/voice` — optional explicit voice-cue mic toggle (`listening`, `muted`, `permission_state`; off by default)
+- `POST /api/playground/sessions/{session_id}/voice-cue` — optional deterministic voice cue routing (`repeat`, `hint`, `done`/`next`, `pause`, `resume`, `stop`/`abandon`) with idempotency, stale-epoch/round guards, and zero surprise actions on unrecognized input or provider loss
 - `POST /api/playground/sessions/{session_id}/pause|resume|abandon` — pause, resume, or quiet abandonment
+
+SSE events: `playground.started`, `playground.clue.repeated`, `playground.hint`, `playground.round.started`, `playground.paused`, `playground.resumed`, `playground.finished`, `playground.abandoned`, `playground.stopped`, `playground.voice.state`, `playground.voice.ignored`, `playground.voice.provider_unavailable`.
 
 ## Physics Simulator Adapter (`P0.2`)
 

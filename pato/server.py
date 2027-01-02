@@ -36,10 +36,10 @@ _STORY_ID_RE = re.compile(r"^/api/stories/([A-Za-z0-9_.-]+)$")
 _STORY_SESSION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)$")
 _STORY_ACTION_RE = re.compile(r"^/api/stories/sessions/([A-Za-z0-9_.-]+)/(choose|repeat-clue|next|pause|resume|stop)$")
 _CONV_SESSION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)$")
-_CONV_ACTION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)/(mic|utterance|reply|close)$")
+_CONV_ACTION_RE = re.compile(r"^/api/conversation/sessions/([A-Za-z0-9_.-]+)/(mic|utterance|reply|close|disconnect|provider-loss)$")
 _PG_ACTIVITY_RE = re.compile(r"^/api/playground/activities/([A-Za-z0-9_.-]+)$")
 _PG_SESSION_RE = re.compile(r"^/api/playground/sessions/([A-Za-z0-9_.-]+)$")
-_PG_ACTION_RE = re.compile(r"^/api/playground/sessions/([A-Za-z0-9_.-]+)/(repeat-clue|hint|advance|pause|resume|abandon)$")
+_PG_ACTION_RE = re.compile(r"^/api/playground/sessions/([A-Za-z0-9_.-]+)/(repeat-clue|hint|advance|pause|resume|abandon|voice|voice-cue)$")
 _EXP_MAP_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)$")
 _EXP_MAP_SELECT_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/select$")
 _EXP_MAP_DESTS_RE = re.compile(r"^/api/explorer/maps/([A-Za-z0-9_.-]+)/destinations$")
@@ -71,7 +71,14 @@ class PatoApp:
         self.performer = PerformerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
         self.storyteller = StorytellerEngine(self.store, self.performer, self.arbitration, self.event_bus)
         self.conversation = ConversationManager(self.performer, self.arbitration, self.event_bus)
-        self.playground = PlaygroundEngine(self.store, self.storyteller, self.performer, self.arbitration, self.event_bus)
+        self.playground = PlaygroundEngine(
+            self.store,
+            self.storyteller,
+            self.performer,
+            self.arbitration,
+            self.event_bus,
+            conversation=self.conversation,
+        )
         self.explorer = ExplorerEngine(self.store, self.arbitration, self.event_bus, self.adapter)
         self.companion = CompanionEnergyManager(self.store, self.arbitration, self.event_bus, self.adapter, self.explorer)
         self.explorer.set_companion(self.companion)
@@ -1023,6 +1030,8 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                     provider_id=str(body.get("provider_id") or "deterministic_local"),
                     on_provider_error=str(body.get("on_provider_error") or "quiet_exit"),
                     speed_scale=float(body.get("speed_scale", 1.0)),
+                    channel=str(body.get("channel") or "default"),
+                    provider_timeout_ms=int(body.get("provider_timeout_ms", 8000)),
                 )
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
@@ -1048,6 +1057,7 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                         is_admin=identity.is_admin,
                         listening=body.get("listening"),
                         muted=body.get("muted"),
+                        permission_state=body.get("permission_state"),
                     )
                     self._send_json(HTTPStatus.OK, {"session": sess})
                 elif action == "utterance":
@@ -1058,6 +1068,8 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                         text=str(body.get("text") or ""),
                         stt_ms=int(body.get("stt_ms", 0)),
                         explicit_text_turn=bool(body.get("explicit_text_turn", False)),
+                        source=str(body.get("source") or "voice"),
+                        interrupt=bool(body.get("interrupt", True)),
                     )
                     code = HTTPStatus.ACCEPTED if res.get("status") in ("replied", "awaiting_external_reply") else HTTPStatus.OK
                     self._send_json(code, res)
@@ -1072,6 +1084,24 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                         expected_epoch=body.get("expected_epoch"),
                     )
                     self._send_json(HTTPStatus.ACCEPTED, res)
+                elif action == "disconnect":
+                    sess = self.app.conversation.handle_disconnect(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        reason=str(body.get("reason") or "client_disconnected"),
+                    )
+                    self._send_json(HTTPStatus.OK, {"session": sess})
+                elif action == "provider-loss":
+                    res = self.app.conversation.handle_provider_loss(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        turn_id=str(body.get("turn_id") or "") or None,
+                        error=str(body.get("error") or "provider_disconnected"),
+                    )
+                    code = HTTPStatus.ACCEPTED if res.get("status") == "replied" else HTTPStatus.OK
+                    self._send_json(code, res)
                 else:
                     sess = self.app.conversation.close_session(sid, client_id=identity.client_id, is_admin=identity.is_admin)
                     self._send_json(HTTPStatus.OK, {"session": sess})
@@ -1106,6 +1136,11 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 sess = self.app.playground.start_session(
                     activity_id=str(body.get("activity_id") or ""),
                     client_id=identity.client_id,
+                    activity=body.get("activity") if isinstance(body.get("activity"), dict) else None,
+                    prompt_overrides=body.get("prompt_overrides") if isinstance(body.get("prompt_overrides"), dict) else None,
+                    voice_enabled=bool(body.get("voice_enabled", False)),
+                    provider_id=str(body["provider_id"]) if body.get("provider_id") else None,
+                    on_provider_error=str(body.get("on_provider_error") or "quiet_exit"),
                     seed=int(body["seed"]) if body.get("seed") is not None else None,
                     speed_scale=float(body.get("speed_scale", 1.0)),
                 )
@@ -1140,8 +1175,33 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                         idempotency_key=body.get("idempotency_key"),
                         action_seq=body.get("action_seq"),
                         expected_epoch=body.get("expected_epoch"),
+                        expected_round_index=body.get("expected_round_index"),
                     )
                     self._send_json(HTTPStatus.OK if res["deduplicated"] else HTTPStatus.ACCEPTED, res)
+                elif action == "voice":
+                    sess = self.app.playground.set_voice_mic(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        listening=body.get("listening"),
+                        muted=body.get("muted"),
+                        permission_state=body.get("permission_state"),
+                    )
+                    self._send_json(HTTPStatus.OK, {"session": sess})
+                elif action == "voice-cue":
+                    res = self.app.playground.submit_voice_cue(
+                        sid,
+                        client_id=identity.client_id,
+                        is_admin=identity.is_admin,
+                        text=str(body.get("text") or ""),
+                        idempotency_key=body.get("idempotency_key"),
+                        expected_epoch=body.get("expected_epoch"),
+                        expected_round_index=body.get("expected_round_index"),
+                        explicit_text_cue=bool(body.get("explicit_text_cue", False)),
+                        provider_id=str(body["provider_id"]) if body.get("provider_id") else None,
+                    )
+                    acted = res.get("status") == "executed" and res.get("action") in ("repeat_clue", "hint", "advance")
+                    self._send_json(HTTPStatus.ACCEPTED if acted else HTTPStatus.OK, res)
                 elif action == "pause":
                     self._send_json(HTTPStatus.OK, {"session": self.app.playground.pause(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
                 elif action == "resume":
@@ -1150,6 +1210,9 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, {"session": self.app.playground.abandon(sid, client_id=identity.client_id, is_admin=identity.is_admin)})
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
                 return
             return
 
