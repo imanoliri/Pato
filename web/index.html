@@ -302,6 +302,7 @@
       </div>
       <div class="control-row">
         <button id="explore-reloc-btn" type="button" class="btn-small">Relocalize (2-Stop)</button>
+        <button id="explore-reposition-btn" type="button" class="btn-small">Simulate Reposition</button>
         <button id="explore-lost-btn" type="button" class="btn-small">Simulate Lost</button>
         <button id="explore-obs-btn" type="button" class="btn-small">Inject Obstacle</button>
         <button id="explore-clear-obs-btn" type="button" class="btn-small">Clear Obstacles</button>
@@ -329,7 +330,10 @@
             <input id="explore-new-dest-x" type="text" placeholder="x (m), e.g. 2.125">
             <input id="explore-new-dest-y" type="text" placeholder="y (m), e.g. 1.125">
           </div>
-          <button id="explore-add-dest-btn" type="button" class="btn-small">Save Destination</button>
+          <div class="control-row">
+            <button id="explore-add-dest-btn" type="button" class="btn-small">Save Destination</button>
+            <button id="explore-del-dest-btn" type="button" class="btn-small">Delete Selected Destination</button>
+          </div>
           <label for="explore-map-json">Validated map JSON (pato.map.v1)</label>
           <textarea id="explore-map-json" rows="4" placeholder='{"schema_version":"pato.map.v1",...}'></textarea>
           <button id="explore-import-map-btn" type="button" class="btn-small">Import Map</button>
@@ -382,7 +386,9 @@
           <div class="control-row">
             <button id="comp-apply-pct-btn" type="button" class="btn-small">Apply %</button>
             <button id="comp-sim-crit-btn" type="button" class="btn-small">Critical (10%)</button>
+            <button id="comp-sim-depleted-btn" type="button" class="btn-small">Depleted (6.5 V)</button>
             <button id="comp-sim-stale-btn" type="button" class="btn-small">Mark Stale</button>
+            <button id="comp-sim-disconnect-btn" type="button" class="btn-small">Simulate Disconnect</button>
             <button id="comp-sim-full-btn" type="button" class="btn-small">Reset (80%)</button>
           </div>
         </div>

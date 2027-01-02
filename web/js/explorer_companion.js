@@ -22,6 +22,7 @@ export function initExplorePanel({ api, duck, speechBubble }) {
   const homeBtn = document.getElementById("explore-home-btn");
   const cancelBtn = document.getElementById("explore-cancel-btn");
   const relocBtn = document.getElementById("explore-reloc-btn");
+  const repositionBtn = document.getElementById("explore-reposition-btn");
   const lostBtn = document.getElementById("explore-lost-btn");
   const obsBtn = document.getElementById("explore-obs-btn");
   const clearObsBtn = document.getElementById("explore-clear-obs-btn");
@@ -30,6 +31,7 @@ export function initExplorePanel({ api, duck, speechBubble }) {
   const newDestX = document.getElementById("explore-new-dest-x");
   const newDestY = document.getElementById("explore-new-dest-y");
   const addDestBtn = document.getElementById("explore-add-dest-btn");
+  const delDestBtn = document.getElementById("explore-del-dest-btn");
   const mapJson = document.getElementById("explore-map-json");
   const importMapBtn = document.getElementById("explore-import-map-btn");
 
@@ -143,7 +145,13 @@ export function initExplorePanel({ api, duck, speechBubble }) {
     const pct = Math.round(Number(st.confidence || 0) * 100);
     locLabel.textContent = `${st.localization_state || "unknown"} (${pct}%)`;
     evidenceBadge.textContent = st.evidence_class || "virtual";
-    evidenceBadge.className = `cap-mode ${st.evidence_class === "unavailable" ? "cap-unavailable" : "cap-virtual"}`;
+    const evCls =
+      st.evidence_class === "simulated"
+        ? "cap-sim"
+        : st.evidence_class === "unavailable"
+        ? "cap-unavailable"
+        : "cap-virtual";
+    evidenceBadge.className = `cap-mode ${evCls}`;
     activeNavId = st.active_nav_mission_id || null;
     routeLabel.textContent = activeNavId
       ? `navigating (${st.active_nav_dest_id || "point"})`
@@ -255,6 +263,21 @@ export function initExplorePanel({ api, duck, speechBubble }) {
     }
   });
 
+  repositionBtn?.addEventListener("click", async () => {
+    try {
+      await api.request("POST", "/api/explorer/sim/event", {
+        event: "reposition",
+        x: 1.375,
+        y: 1.125,
+        yaw: 0.0,
+      });
+      noteEl.textContent = "Reposition simulated — localization lost until 2-stop relocalization.";
+      refresh();
+    } catch (err) {
+      noteEl.textContent = err.message;
+    }
+  });
+
   lostBtn.addEventListener("click", async () => {
     try {
       await api.request("POST", "/api/explorer/sim/event", { event: "localization_loss" });
@@ -309,6 +332,22 @@ export function initExplorePanel({ api, duck, speechBubble }) {
     }
   });
 
+  delDestBtn?.addEventListener("click", async () => {
+    try {
+      const mapId = mapSelect.value || "synthetic_apartment";
+      const destId = destSelect.value;
+      if (!destId) {
+        noteEl.textContent = "Select a destination to delete.";
+        return;
+      }
+      await api.request("DELETE", `/api/explorer/maps/${encodeURIComponent(mapId)}/destinations/${encodeURIComponent(destId)}`);
+      noteEl.textContent = `Deleted destination '${destId}'.`;
+      refresh();
+    } catch (err) {
+      noteEl.textContent = err.message;
+    }
+  });
+
   importMapBtn.addEventListener("click", async () => {
     try {
       const parsed = JSON.parse(mapJson.value);
@@ -341,6 +380,29 @@ export function initExplorePanel({ api, duck, speechBubble }) {
       refresh();
       return;
     }
+    if (ev.type === "explorer.localization.lost") {
+      activeNavId = null;
+      routeLabel.textContent = "localization_lost";
+      noteEl.textContent = "Localization lost — relocalize before navigating.";
+      refresh();
+      return;
+    }
+    if (ev.type === "explorer.safety.interrupted") {
+      activeNavId = null;
+      const rsn = ev.payload?.reason || "safety_interrupted";
+      routeLabel.textContent = rsn;
+      noteEl.textContent = `Navigation interrupted (${rsn}).`;
+      refresh();
+      return;
+    }
+    if (ev.type === "companion.mission.rejected" || ev.type === "companion.mission.interrupted") {
+      if (ev.type === "companion.mission.interrupted") activeNavId = null;
+      const rsn = ev.payload?.reason || "energy_gate";
+      routeLabel.textContent = rsn;
+      noteEl.textContent = `Companion ${ev.type.endsWith("rejected") ? "rejected" : "interrupted"} mission (${rsn}).`;
+      refresh();
+      return;
+    }
     if (ev.type.startsWith("explorer.")) {
       refresh();
     }
@@ -370,7 +432,7 @@ export function initCompanionPanel({ api, duck }) {
     freshLabel.textContent = st.freshness?.fresh ? `fresh (${st.freshness.age_s}s)` : `stale (${st.freshness?.age_s ?? "?"}s)`;
     powerLabel.textContent = st.power_state || "unknown";
     recLabel.textContent = st.recovery_state?.required
-      ? `required (${st.recovery_state.reason || "safe_parked"})`
+      ? `required (${st.recovery_state.reason || "safe_parked"}, ${st.recovery_state.retries_used ?? 0}/${st.recovery_state.max_retries ?? 2} retries)`
       : "ready";
     mockPill.textContent = st.battery.mocked ? `mocked (${st.evidence_class})` : st.evidence_class;
   }
@@ -415,7 +477,8 @@ export function initCompanionPanel({ api, duck }) {
 
   checkBtn.addEventListener("click", async () => {
     try {
-      const f = await api.request("POST", "/api/companion/feasibility", { destination_id: "play_corner" });
+      const selectedDest = document.getElementById("explore-dest-select")?.value || "play_corner";
+      const f = await api.request("POST", "/api/companion/feasibility", { destination_id: selectedDest });
       feasLabel.textContent = f.feasible ? `feasible (${f.projected_percent}% projected)` : `rejected: ${f.reason}`;
     } catch (err) {
       feasLabel.textContent = err.message;
@@ -432,16 +495,46 @@ export function initCompanionPanel({ api, duck }) {
     }
   });
   document.getElementById("comp-sim-crit-btn")?.addEventListener("click", async () => {
-    const st = await api.request("POST", "/api/companion/telemetry", { percent: 10, stale: false });
-    render(st);
+    try {
+      const st = await api.request("POST", "/api/companion/telemetry", { percent: 10, stale: false });
+      render(st);
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
+  });
+  document.getElementById("comp-sim-depleted-btn")?.addEventListener("click", async () => {
+    try {
+      const st = await api.request("POST", "/api/companion/telemetry", { volts: 6.5, stale: false });
+      render(st);
+      feasLabel.textContent = "depleted (6.5 V safe-park floor)";
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
   });
   document.getElementById("comp-sim-stale-btn")?.addEventListener("click", async () => {
-    const st = await api.request("POST", "/api/companion/telemetry", { stale: true });
-    render(st);
+    try {
+      const st = await api.request("POST", "/api/companion/telemetry", { stale: true });
+      render(st);
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
+  });
+  document.getElementById("comp-sim-disconnect-btn")?.addEventListener("click", async () => {
+    try {
+      await api.request("POST", "/api/explorer/sim/event", { event: "disconnect" });
+      feasLabel.textContent = "simulated disconnect injected";
+      refresh();
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
   });
   document.getElementById("comp-sim-full-btn")?.addEventListener("click", async () => {
-    const st = await api.request("POST", "/api/companion/telemetry", { percent: 80, stale: false });
-    render(st);
+    try {
+      const st = await api.request("POST", "/api/companion/telemetry", { percent: 80, stale: false });
+      render(st);
+    } catch (err) {
+      feasLabel.textContent = err.message;
+    }
   });
 
   function onEvent(ev) {

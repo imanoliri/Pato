@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import threading
@@ -76,6 +77,7 @@ class CompanionEnergyManager:
 
         self._policy = _load_default_policy()
         self._last_power_state = "normal"
+        self._last_battery_level = "normal"
         self._battery_volts: float = 7.88
         self._battery_percent: float = 80.0
         self._battery_source: str = "virtual_synthetic"
@@ -115,14 +117,19 @@ class CompanionEnergyManager:
             telemetry_fn = getattr(self.adapter, "telemetry", None)
             if callable(telemetry_fn):
                 try:
-                    import inspect
                     if "peek" in inspect.signature(telemetry_fn).parameters:
                         tel = telemetry_fn(peek=True)
                     else:
                         tel = telemetry_fn()
                     slow = tel.get("slow_sensors") or {}
+                    health_batt = ((tel.get("health") or {}).get("battery")) or {}
                     if _is_finite(slow.get("volts")):
                         volts = float(slow["volts"])
+                    elif _is_finite(health_batt.get("volts")):
+                        volts = float(health_batt["volts"])
+                    elif _is_finite(health_batt.get("percent")):
+                        hpct = float(health_batt["percent"])
+                        volts = percent_to_volts(hpct * 100.0 if hpct <= 1.5 else hpct)
                 except Exception:
                     pass
             self._battery_volts = round(volts, 3)
@@ -192,11 +199,7 @@ class CompanionEnergyManager:
             "updated_at": self._telemetry_updated_at,
         }
 
-    def _power_state_locked(self, fresh: bool) -> str:
-        if self._recovery_required:
-            return "recovery_needed"
-        if not fresh:
-            return "telemetry_stale"
+    def _battery_level_locked(self) -> str:
         crit = float(self._policy.get("critical_battery_pct", 15.0))
         low = float(self._policy.get("low_battery_pct", 25.0))
         if self._battery_percent <= crit or self._battery_volts <= EMPTY_VOLTS:
@@ -204,6 +207,13 @@ class CompanionEnergyManager:
         if self._battery_percent <= low:
             return "low"
         return "normal"
+
+    def _power_state_locked(self, fresh: bool) -> str:
+        if self._recovery_required:
+            return "recovery_needed"
+        if not fresh:
+            return "telemetry_stale"
+        return self._battery_level_locked()
 
     def get_docking_status(self) -> dict[str, Any]:
         """Return explicit upstream-grounded docking investigation and hardware validation gate."""
@@ -369,15 +379,17 @@ class CompanionEnergyManager:
     ) -> dict[str, Any]:
         if self.adapter.target_id == "physical" and mocked is not False and source != "robot_health":
             raise ArbitrationError(403, "forbidden", "Synthetic battery injection is disabled on physical targets.")
+        if volts is not None and (not _is_finite(volts) or float(volts) < 0.0):
+            raise ArbitrationError(400, "invalid_telemetry", "volts must be a non-negative finite number.")
+        if percent is not None and (not _is_finite(percent) or float(percent) < 0.0):
+            raise ArbitrationError(400, "invalid_telemetry", "percent must be a non-negative finite number.")
+        if age_override_s is not None and (not _is_finite(age_override_s) or float(age_override_s) < 0.0):
+            raise ArbitrationError(400, "invalid_telemetry", "age_override_s must be a non-negative finite number.")
         with self._lock:
             if volts is not None:
-                if not _is_finite(volts):
-                    raise ArbitrationError(400, "invalid_telemetry", "volts must be a finite number.")
                 self._battery_volts = round(max(0.0, min(12.0, float(volts))), 3)
                 self._battery_percent = volts_to_percent(self._battery_volts)
             elif percent is not None:
-                if not _is_finite(percent):
-                    raise ArbitrationError(400, "invalid_telemetry", "percent must be a finite number.")
                 self._battery_percent = round(max(0.0, min(100.0, float(percent))), 1)
                 self._battery_volts = percent_to_volts(self._battery_percent)
             if source:
@@ -385,16 +397,18 @@ class CompanionEnergyManager:
             if mocked is not None:
                 self._battery_mocked = bool(mocked)
             self._forced_stale = bool(stale)
-            if age_override_s is not None and _is_finite(age_override_s):
-                self._telemetry_monotonic = time.monotonic() - max(0.0, float(age_override_s))
+            if age_override_s is not None:
+                self._telemetry_monotonic = time.monotonic() - float(age_override_s)
             else:
                 self._telemetry_monotonic = time.monotonic()
             self._telemetry_updated_at = utc_now_iso()
 
             freshness = self._freshness_locked()
             new_state = self._power_state_locked(freshness["fresh"])
-            prev_state = self._last_power_state
+            new_level = self._battery_level_locked()
+            prev_level = self._last_battery_level
             self._last_power_state = new_state
+            self._last_battery_level = new_level
             status_snap = self.get_status()
 
         self.event_bus.publish(
@@ -410,14 +424,14 @@ class CompanionEnergyManager:
                 visibility="public",
                 epoch=self.arbitration.stop_epoch,
             )
-        elif new_state == "low" and prev_state != "low":
+        elif new_level == "low" and prev_level != "low":
             self.event_bus.publish(
                 "companion.battery.low",
                 {"battery": status_snap["battery"]},
                 visibility="public",
                 epoch=self.arbitration.stop_epoch,
             )
-        elif new_state == "critical" and prev_state != "critical":
+        elif new_level == "critical" and prev_level != "critical":
             self.event_bus.publish(
                 "companion.battery.critical",
                 {"battery": status_snap["battery"]},
@@ -487,6 +501,15 @@ class CompanionEnergyManager:
         delay_s = max(0.02, min(2.0, int(retry_delay_ms) / 1000.0))
 
         with self._lock:
+            if self._active_job_id:
+                active_job = self._jobs.get(self._active_job_id)
+                if active_job and active_job.get("status") in ("running", "retrying"):
+                    raise ArbitrationError(
+                        409,
+                        "busy",
+                        "A return-home job is already active.",
+                        active_job_id=self._active_job_id,
+                    )
             freshness = self._freshness_locked()
             volts = self._battery_volts
             pct = self._battery_percent
@@ -501,6 +524,9 @@ class CompanionEnergyManager:
         if exp_state["localization_state"] not in ("localized", "bumped") or exp_state["confidence"] < 0.55:
             self._mark_recovery_needed("localization_lost", retries_used=0)
             raise ArbitrationError(409, "localization_lost", "Localization lost; zero blind return-home motion allowed. Manual recovery required.")
+
+        if self.arbitration.current_state().get("busy"):
+            raise ArbitrationError(409, "busy", "Another mission currently owns Pato output.")
 
         job_id = f"rh-{uuid.uuid4().hex[:8]}"
         cancel_ev = threading.Event()
@@ -653,7 +679,7 @@ class CompanionEnergyManager:
                         )
                         return
 
-                    if status == "stopped" or m_reason in ("manual_stop", "client_cancel", "pwa_manual_stop"):
+                    if status in ("stopped", "cancelled") or m_reason in ("manual_stop", "client_cancel", "pwa_manual_stop", "ui_nav_cancel"):
                         with self._lock:
                             job["status"] = "stopped"
                             job["reason"] = m_reason or "manual_stop"
@@ -715,6 +741,10 @@ class CompanionEnergyManager:
         battery_volts: float | None = None,
     ) -> dict[str, Any]:
         """Clear safe-park/recovery lockout after supervised human intervention."""
+        if battery_volts is not None and (not _is_finite(battery_volts) or float(battery_volts) < 0.0):
+            raise ArbitrationError(400, "invalid_telemetry", "battery_volts must be a non-negative finite number.")
+        if battery_percent is not None and (not _is_finite(battery_percent) or float(battery_percent) < 0.0):
+            raise ArbitrationError(400, "invalid_telemetry", "battery_percent must be a non-negative finite number.")
         if battery_volts is not None or battery_percent is not None:
             self.update_telemetry(volts=battery_volts, percent=battery_percent, stale=False)
         if isinstance(relocalize_pose, dict):

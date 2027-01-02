@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from pato.microduck_mcp_adapter import MicroduckMcpSimAdapter
 from pato.server import PatoApp, PatoHTTPServer
 from pato.sim_adapter import HOME_POSE, JOINT_NAMES, SIM_PROTOCOL_VERSION
 from pato.storage import PrivateStore
@@ -164,7 +165,34 @@ class TestExplorer(unittest.TestCase):
         self.assertEqual(saved["map"]["source"], "private_store")
         self.assertTrue((self.data_dir / "maps" / "custom_lab.json").is_file())
 
-        # Destination CRUD
+        # Invalid optional field types (non-dict legend, non-list thresholds/landmarks), traversal id, NaN/Inf, out-of-bounds
+        base_valid = {
+            "schema_version": "pato.map.v1",
+            "map_id": "edge_map",
+            "title": "Edge",
+            "resolution_m": 0.25,
+            "rows": ["####", "#..#", "#..#", "####"],
+            "destinations": [{"dest_id": "a", "name": "A", "x": 0.375, "y": 0.375}],
+        }
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/maps/import", token=self.nav_token, body={"map": {**base_valid, "legend": ["not", "dict"]}})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/maps/import", token=self.nav_token, body={"map": {**base_valid, "thresholds": "not-list"}})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/maps/import", token=self.nav_token, body={"map": {**base_valid, "landmarks": 42}})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/maps/import", token=self.nav_token, body={"map": {**base_valid, "map_id": "../escape"}})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/maps/import", token=self.nav_token, body={"map": {**base_valid, "destinations": [{"dest_id": "a", "name": "A", "x": 99.0, "y": 99.0}]}})[0], 400)
+        raw_nan = '{"map":{"schema_version":"pato.map.v1","map_id":"nan_m","title":"NaN","rows":["####","#..#","#..#","####"],"destinations":[{"dest_id":"a","name":"A","x":NaN,"y":0.375}]}}'
+        req_nan = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/explorer/maps/import",
+            data=raw_nan.encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.nav_token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req_nan, timeout=5) as resp:
+                self.fail(f"Expected 400 for NaN coordinate, got {resp.status}")
+        except urllib.error.HTTPError as err:
+            self.assertEqual(err.code, 400)
+
+        # Destination CRUD + deleting last remaining destination refused (400)
         st, upd = _http_json(
             self.port,
             "POST",
@@ -177,6 +205,17 @@ class TestExplorer(unittest.TestCase):
         st, deleted = _http_json(self.port, "DELETE", "/api/explorer/maps/custom_lab/destinations/corner", token=self.nav_token)
         self.assertEqual(st, 200)
         self.assertFalse(any(d["dest_id"] == "corner" for d in deleted["map"]["destinations"]))
+        self.assertEqual(_http_json(self.port, "DELETE", "/api/explorer/maps/custom_lab/destinations/home", token=self.nav_token)[0], 200)
+        st_last, _ = _http_json(self.port, "DELETE", "/api/explorer/maps/custom_lab/destinations/bench", token=self.nav_token)
+        self.assertEqual(st_last, 400)
+        # Re-add home for subsequent backup verification
+        _http_json(
+            self.port,
+            "POST",
+            "/api/explorer/maps/custom_lab/destinations",
+            token=self.nav_token,
+            body={"dest_id": "home", "name": "Home", "kind": "home", "x": 0.375, "y": 0.375},
+        )
 
         # Backup & restore preserves private maps
         archive = Path(self._tmp.name) / "bak.tar.gz"
@@ -348,6 +387,108 @@ class TestExplorer(unittest.TestCase):
                 fake.shutdown()
                 fake.server_close()
                 ft.join(timeout=2.0)
+
+    def test_restart_persistence_no_replay_and_scope_isolation(self) -> None:
+        # Client without navigate scope gets 403
+        no_nav_tok = self.app.auth.create_token("perform-only", ["perform"])["token"]
+        self.assertEqual(_http_json(self.port, "GET", "/api/explorer/state", token=no_nav_tok)[0], 403)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/navigate", token=no_nav_tok, body={"destination_id": "living_room"})[0], 403)
+
+        # Save private map + custom destination + select it + move pose
+        private_map = {
+            "schema_version": "pato.map.v1",
+            "map_id": "persist_flat",
+            "title": "Persist Flat",
+            "synthetic": True,
+            "resolution_m": 0.25,
+            "rows": ["######", "#....#", "#....#", "######"],
+            "destinations": [
+                {"dest_id": "home", "name": "Home", "kind": "home", "x": 0.375, "y": 0.375},
+                {"dest_id": "desk", "name": "Desk", "kind": "room", "x": 1.125, "y": 0.625},
+            ],
+        }
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/maps/import", token=self.nav_token, body={"map": private_map})[0], 201)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/maps/persist_flat/select", token=self.nav_token)[0], 200)
+        ep_before = self.app.arbitration.stop_epoch
+        _http_json(self.port, "POST", "/api/explorer/maps/persist_flat/destinations", token=self.nav_token, body={"dest_id": "reading", "name": "Reading", "kind": "waypoint", "x": 0.875, "y": 0.625})
+        _http_json(self.port, "POST", "/api/explorer/relocalize", token=self.nav_token, body={"x": 0.875, "y": 0.625, "yaw": 0.5, "stops": 2})
+
+        # Simulate restart over same private data_dir
+        app2 = PatoApp(data_dir=self.data_dir, target="virtual")
+        self.assertGreater(app2.arbitration.stop_epoch, ep_before)
+        st2 = app2.explorer.get_state()
+        self.assertEqual(st2["active_map_id"], "persist_flat")
+        self.assertEqual(st2["pose"]["x"], 0.875)
+        self.assertEqual(st2["localization_state"], "localized")
+        self.assertEqual(st2["active_route"], [])
+        self.assertIsNone(st2["active_nav_mission_id"])
+        self.assertEqual(st2["teleop_velocity"]["vx"], 0.0)
+        self.assertTrue(any(d["dest_id"] == "reading" for d in st2["map"]["destinations"]))
+
+    def test_multistep_relocalize_validation_and_direct_cancel(self) -> None:
+        # Invalid stops & sim/event payloads return 400
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/relocalize", token=self.nav_token, body={"stops": True})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/sim/event", token=self.nav_token, body={"event": "obstacle", "col": "bad", "row": 1})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/sim/event", token=self.nav_token, body={"event": "obstacle", "col": True, "row": 1})[0], 400)
+        self.assertEqual(_http_json(self.port, "POST", "/api/explorer/sim/event", token=self.nav_token, body={"event": "reposition", "x": "oops"})[0], 400)
+
+        # Two-step relocalization: first stop -> relocalizing, second stop -> localized
+        _http_json(self.port, "POST", "/api/explorer/sim/event", token=self.nav_token, body={"event": "localization_loss"})
+        st1, r1 = _http_json(self.port, "POST", "/api/explorer/relocalize", token=self.nav_token, body={"stops": 1})
+        self.assertEqual(st1, 200)
+        self.assertFalse(r1["relocalized"])
+        self.assertEqual(r1["localization_state"], "relocalizing")
+        self.assertEqual(r1["stop_confirmations"], 1)
+
+        st2, r2 = _http_json(self.port, "POST", "/api/explorer/relocalize", token=self.nav_token, body={"stops": 1})
+        self.assertEqual(st2, 200)
+        self.assertTrue(r2["relocalized"])
+        self.assertEqual(r2["localization_state"], "localized")
+        self.assertEqual(r2["stop_confirmations"], 2)
+
+        # Direct mission cancel returns cancelled cleanly
+        _, nav = _http_json(self.port, "POST", "/api/explorer/navigate", token=self.nav_token, body={"destination_id": "play_corner", "step_interval_ms": 120})
+        mid = nav["mission"]["mission_id"]
+        time.sleep(0.05)
+        sc, cancelled = _http_json(self.port, "POST", f"/api/missions/{mid}/cancel", token=self.nav_token, body={"reason": "ui_nav_cancel"})
+        self.assertEqual(sc, 200)
+        self.assertEqual(cancelled["mission"]["status"], "cancelled")
+        final = self._wait_mission(mid)
+        self.assertEqual(final["status"], "cancelled")
+
+    def test_camera_frame_uses_peek_and_exposes_camera_endpoint(self) -> None:
+        peek_calls: list[bool] = []
+
+        class _PeekSimAdapter(MicroduckMcpSimAdapter):
+            def is_running(self) -> bool:
+                return False
+
+            def telemetry(self, *, peek: bool = False) -> dict:
+                peek_calls.append(peek)
+                return {
+                    "ok": True,
+                    "sidecar_state": "standby",
+                    "sim_time": None,
+                    "trunk_z": None,
+                    "tof": None,
+                    "health": {"battery": {"volts": 7.9, "percent": 81.2}},
+                }
+
+        with tempfile.TemporaryDirectory() as td:
+            app = PatoApp(data_dir=Path(td) / "data", target="virtual")
+            adapter = _PeekSimAdapter(rpc_call=lambda *_a, **_k: {})
+            app.adapter = adapter
+            app.explorer.adapter = adapter
+            app.companion.adapter = adapter
+
+            cam_status = app.explorer.get_camera_status()
+            self.assertTrue(cam_status["camera_hardware_supported"])
+            self.assertEqual(cam_status["camera_endpoint"], "/api/simulator/camera")
+
+            frame = app.explorer.get_camera_frame()
+            self.assertTrue(frame["camera_hardware_supported"])
+            self.assertEqual(frame["camera_endpoint"], "/api/simulator/camera")
+            self.assertEqual(peek_calls, [True])
 
 
 if __name__ == "__main__":

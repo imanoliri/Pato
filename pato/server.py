@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import mimetypes
 import os
 import queue
@@ -593,14 +594,29 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             dest = query.get("destination_id", [None])[0]
             kind = query.get("kind", ["navigate"])[0]
             is_home = query.get("is_return_home", ["false"])[0].lower() == "true"
-            self._send_json(
-                HTTPStatus.OK,
-                self.app.companion.check_mission_feasibility(
+            try:
+                dist_raw = query.get("distance_m", [None])[0]
+                dur_raw = query.get("duration_s", [None])[0]
+                distance_m = float(dist_raw) if dist_raw is not None else None
+                duration_s = float(dur_raw) if dur_raw is not None else 0.0
+                if distance_m is not None and (not math.isfinite(distance_m) or distance_m < 0.0):
+                    raise ValueError("distance_m must be a non-negative finite number.")
+                if not math.isfinite(duration_s) or duration_s < 0.0:
+                    raise ValueError("duration_s must be a non-negative finite number.")
+                res = self.app.companion.check_mission_feasibility(
                     kind=kind,
                     destination_id=dest,
+                    distance_m=distance_m,
+                    duration_s=duration_s,
                     is_return_home=is_home,
-                ),
-            )
+                )
+            except ArbitrationError as exc:
+                self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
+            self._send_json(HTTPStatus.OK, res)
             return
 
         crh_match = _COMP_RH_JOB_RE.match(path)
@@ -1255,6 +1271,9 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
                 return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
+                return
             self._send_json(HTTPStatus.OK, {"map": updated})
             return
 
@@ -1264,11 +1283,14 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 return
             try:
                 body = self._read_json_body()
+                stops_raw = body.get("stops", 2)
+                if isinstance(stops_raw, bool) or not isinstance(stops_raw, int):
+                    raise ValueError("stops must be an integer.")
                 res = self.app.explorer.relocalize(
                     hint_x=body.get("x"),
                     hint_y=body.get("y"),
                     hint_yaw=body.get("yaw"),
-                    stops=int(body.get("stops", 2)),
+                    stops=stops_raw,
                 )
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
@@ -1292,6 +1314,9 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 )
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
                 return
             self._send_json(HTTPStatus.OK, plan)
             return
@@ -1367,6 +1392,9 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 res = self.app.explorer.inject_sim_event(str(body.get("event") or ""), body)
             except ArbitrationError as exc:
                 self._send_json(exc.status_code, exc.to_dict())
+                return
+            except (TypeError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(exc)})
                 return
             self._send_json(HTTPStatus.OK, res)
             return
