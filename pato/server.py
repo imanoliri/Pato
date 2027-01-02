@@ -683,10 +683,21 @@ class PatoRequestHandler(BaseHTTPRequestHandler):
                 return
             try:
                 body = self._read_json_body()
-                vx = float(body.get("vx", 0.0))
-                vy = float(body.get("vy", 0.0))
-                vyaw = float(body.get("vyaw", 0.0))
-                duration_s = float(body.get("duration_s", 1.5))
+                def _finite_walk_num(name: str, default: float) -> float:
+                    raw = body.get(name, default)
+                    if raw is None:
+                        return default
+                    if isinstance(raw, bool):
+                        raise ValueError(f"Field '{name}' must be a finite number.")
+                    val = float(raw)
+                    if not math.isfinite(val):
+                        raise ValueError(f"Field '{name}' must be a finite number.")
+                    return val
+
+                vx = _finite_walk_num("vx", 0.0)
+                vy = _finite_walk_num("vy", 0.0)
+                vyaw = _finite_walk_num("vyaw", 0.0)
+                duration_s = _finite_walk_num("duration_s", 1.5)
                 cancel_ev = threading.Event()
                 mission = self.app.arbitration.acquire_mission(
                     client_id=identity.client_id,

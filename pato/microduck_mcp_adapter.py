@@ -254,6 +254,9 @@ class MicroduckMcpSimAdapter(TargetAdapter):
         env["DUCK_SIM_POLICIES"] = str(self.paths["policies_dir"])
         if self.mujoco_gl:
             env["MUJOCO_GL"] = self.mujoco_gl
+        egl_dev = os.environ.get("PATO_MUJOCO_EGL_DEVICE_ID", "").strip()
+        if egl_dev:
+            env["MUJOCO_EGL_DEVICE_ID"] = egl_dev
         if env.get("PATO_LIBGL_ALWAYS_SOFTWARE") == "1":
             env["LIBGL_ALWAYS_SOFTWARE"] = "1"
         return env
@@ -531,8 +534,16 @@ class MicroduckMcpSimAdapter(TargetAdapter):
                     "Storyteller chapters cue MuJoCo head poses; speech remains virtual.",
                 ),
                 "conversation_mic": _cap(True, "virtual", "Explicit browser mic activation (optional)."),
-                "conversation_provider": _cap(True, "virtual", "Pluggable local/external reply routing."),
-                "playground": _cap(True, "virtual", "Reusable invitation/clue/offline-action flows."),
+                "conversation_provider": _cap(
+                    True,
+                    "virtual",
+                    "Pluggable local/external reply routing; Performer-routed reply gestures drive MuJoCo head poses while mic/speaker audio remains virtual.",
+                ),
+                "playground": _cap(
+                    True,
+                    "simulated",
+                    "Playground invitation/clue flows cue MuJoCo head poses via Storyteller + Performer; speech/sound remain virtual.",
+                ),
                 "manual_stop": _cap(
                     True,
                     "simulated",
@@ -815,8 +826,64 @@ class MicroduckMcpSimAdapter(TargetAdapter):
         }
 
     def execute_action(self, action: dict[str, Any]) -> dict[str, Any]:
-        """Map Performer/Storyteller/Hello gesture cues to bounded MuJoCo head poses."""
+        """Map Performer/Storyteller/Playground/Hello cues to bounded MuJoCo head poses, skills, or walks."""
         atype = str(action.get("type") or "")
+        if atype == "move":
+            act = str(action.get("action") or "step").strip().lower()
+            cancel_ev = action.get("_cancel_event")
+            if not isinstance(cancel_ev, threading.Event):
+                cancel_ev = None
+            try:
+                if act in ("sit", "stand", "getup", "pickup", "kick_left", "kick_right", "roulade"):
+                    res = self.behavior(act)
+                    return {
+                        "accepted": True,
+                        "mode": self.target_mode,
+                        "evidence_class": "simulated",
+                        "backend": self.backend,
+                        "action": act,
+                        "physics_executed": bool(res.get("physics_executed", True)),
+                        "robot_mode": res.get("robot_mode"),
+                        "policy": res.get("policy"),
+                    }
+                preset_map = {
+                    "step": (0.18, 0.0, 0.0),
+                    "step_forward": (0.18, 0.0, 0.0),
+                    "forward": (0.18, 0.0, 0.0),
+                    "step_back": (-0.15, 0.0, 0.0),
+                    "backward": (-0.15, 0.0, 0.0),
+                    "turn_left": (0.0, 0.0, 0.6),
+                    "turn_right": (0.0, 0.0, -0.6),
+                }
+                base_vx, base_vy, base_vyaw = preset_map.get(act, (0.18, 0.0, 0.0))
+                vx = float(action["vx"]) if action.get("vx") is not None else base_vx
+                vy = float(action["vy"]) if action.get("vy") is not None else base_vy
+                vyaw = float(action["vyaw"]) if action.get("vyaw") is not None else base_vyaw
+                dur_s = _clamp(float(action.get("duration_ms", 800)) / 1000.0, MIN_WALK_DURATION_S, MAX_WALK_DURATION_S)
+                res = self.walk(vx=vx, vy=vy, vyaw=vyaw, duration_s=dur_s, cancel_event=cancel_ev)
+                return {
+                    "accepted": True,
+                    "mode": self.target_mode,
+                    "evidence_class": "simulated",
+                    "backend": self.backend,
+                    "action": act,
+                    "physics_executed": True,
+                    "delta_distance_m": res.get("delta_distance_m"),
+                    "delta_yaw_rad": res.get("delta_yaw_rad"),
+                    "cancelled": bool(res.get("cancelled", False)),
+                    "robot_mode": res.get("robot_mode"),
+                    "policy": res.get("policy"),
+                }
+            except Exception as exc:
+                return {
+                    "accepted": False,
+                    "mode": self.target_mode,
+                    "evidence_class": "simulated",
+                    "backend": self.backend,
+                    "action": act,
+                    "error": str(exc),
+                }
+
         gesture = str(action.get("gesture") or "")
         head_pose = _GESTURE_HEAD_MAP.get(gesture)
         if head_pose is None and atype != "head":

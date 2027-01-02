@@ -20,13 +20,17 @@ node tests/pwa_explorer_companion_verify.mjs
 
 Exercises the real `web/js/api.js`, `web/js/panels.js`, and `web/js/explorer_companion.js` ES modules against an ephemeral local `PatoHTTPServer` with mocked DOM + `SpeechRecognition` (evidence class: `virtual`).
 
-## Physics-Simulated Explorer & Companion Verification
+## Physics-Simulated Verification
 
 ```bash
+# Full P1-P5, walk/turn/sit/stand/camera/reactive/stop/recovery & physical fail-closed verification
+MUJOCO_GL=egl PATO_MUJOCO_EGL_DEVICE_ID=1 python3 scripts/sim_microduck_mcp_verify.py
+
+# Explorer & Companion against pinned MuJoCo duck-body (PROTOCOL = 1)
 python3 scripts/sim_explorer_companion_verify.py --skip-setup
 ```
 
-Runs against pinned MuJoCo `duck-body` (`PROTOCOL = 1`) in `$PATO_SIM_CACHE` (evidence class: `simulated`, not `robotd --sim` bipedal walking and not physical hardware).
+Runs against pinned `joeynyc/microduck-mcp` (`0.1.0@2cfc39c02fb2`) in `$DUCK_SIM_HOME` / `$PATO_MICRODUCK_MCP_DIR` and `duck-body` in `$PATO_SIM_CACHE` (evidence class: `simulated`, not physical hardware).
 
 ## Headless Browser Smoke (Hello Pato)
 

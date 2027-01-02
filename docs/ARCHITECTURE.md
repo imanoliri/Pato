@@ -11,8 +11,8 @@ Pato is a standalone, open-source local service implemented with Python `>=3.12`
 - **Zero Stale Replay on Restart or Reconnect:** On startup, any mission left in `running`/`paused`/`waiting_cue` is reconciled to `interrupted` (`service_restart_no_replay`). Reconnects never replay queued commands.
 - **Target Adapters & Evidence Discipline:**
   - `virtual` — browser animation, Web SpeechSynthesis, Web Audio cues (active default).
-  - `simulator` — optional stdlib-only TCP NDJSON adapter (`pato/sim_adapter.py`) connecting to upstream Microduck MuJoCo `duck-body` (`PROTOCOL = 1`) when `--sim-endpoint` / `PATO_SIM_ENDPOINT` is supplied (explicit `unavailable` stub otherwise). Audio and battery constants remain marked `mocked: true`; full walking requires `robotd --sim`.
-  - `physical` — physical Microduck adapter stub (`unavailable` until hardware arrives).
+  - `simulator` — supports two stdlib-only backends: (1) `microduck-mcp` (`pato/microduck_mcp_adapter.py`) wrapping pinned `joeynyc/microduck-mcp` (`0.1.0@2cfc39c02fb2`) CPU-MuJoCo physics (`duck_sim.py` over stdio JSON-RPC 2.0, on-demand spawn + 5-min idle-reap + `?peek=1` standby, 7 ONNX policies, Performer `move` execution, and headless still-frame camera PNGs), and (2) `duck-body` (`pato/sim_adapter.py`) over TCP NDJSON (`PROTOCOL = 1`) for joint/ToF probes. Audio and battery constants remain explicitly marked virtual/`mocked: true`.
+  - `physical` — physical Microduck adapter stub (fail-closed `unavailable`: Performer `422`, robot/camera `503`, sim/telemetry injection `403`, `/api/stop` `200`).
 
 ## Module Layout
 
@@ -21,6 +21,7 @@ Pato is a standalone, open-source local service implemented with Python `>=3.12`
 | `pato/storage.py` | `$PATO_DATA_DIR` layout outside Git, `0600`/`0700` atomic writes, verified backup/restore |
 | `pato/auth.py` | Constant-time scoped bearer token auth (`tokens.json`) |
 | `pato/adapters.py` | `TargetAdapter` contract, `VirtualAdapter`, optional `simulator` dispatch, unavailable stubs |
+| `pato/microduck_mcp_adapter.py` | Stdlib stdio JSON-RPC 2.0 adapter wrapping pinned `joeynyc/microduck-mcp` MuJoCo sidecar (`duck_sim.py`) |
 | `pato/sim_adapter.py` | Stdlib-only TCP NDJSON client & adapter for upstream Microduck MuJoCo `duck-body` (`PROTOCOL = 1`) |
 | `pato/events.py` | Thread-safe SSE `EventBus` with session isolation and non-replaying diagnostics buffer |
 | `pato/arbitration.py` | Single-output lock, `stop_epoch`, boot reconciliation, `hello_pato` mission runner |
