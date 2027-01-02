@@ -60,9 +60,9 @@ AI-independent immediate stop. Always succeeds (`200`), increments `stop_epoch`,
 - Optional `Last-Event-ID` emits bounded diagnostic history marked `replayed: true, command_replay: false`. It **never** re-executes commands or motion.
 
 
-## Performer (`pato.script.v1`, P2.1)
+## Performer (`pato.script.v1`, P2)
 
-Supported step types: `speak`, `gesture`, `sound`, `wait`, `cue`, `move` (capability-gated on `locomotion`), `visual` (capability-gated on `external_visuals`). Unsafe or unknown steps are rejected before start (`400 invalid_script`). Missing required capabilities fail pre-start (`422 capability_unsupported`); `optional: true` steps skip cleanly with explicit `performer.step.skipped` events.
+Supported step types: `speak`, `gesture`, `sound`, `wait`, `cue`, `move` (capability-gated on `locomotion`; executes genuine MuJoCo walk/skills on `microduck-mcp` and fails `422` on virtual/unavailable targets), `visual` (capability-gated on `external_visuals`). Unsafe or unknown steps (and boolean/non-finite `move` `vx`/`vy`/`vyaw`) are rejected before start (`400 invalid_script`). Missing required capabilities or targets reporting `timed_scripts.supported: false` (e.g., `physical` stub) fail pre-start (`422 capability_unsupported`); `optional: true` steps skip cleanly with explicit `performer.step.skipped` events. Completed missions report `simulated_actions` and `virtual_actions` separately.
 
 - `GET /api/performer/scripts` — list built-in synthetic and private saved scripts
 - `GET /api/performer/scripts/{script_id}` — fetch full script document
@@ -147,7 +147,7 @@ Env vars: `DUCK_SIM_HOME` (default `~/.local/share/pato/microduck-sim`), `PATO_M
 
 - `GET /api/robot/state` (authenticated) — returns live MuJoCo `health`, `state`, `odometry` (`x_m`, `y_m`, `z_m`, `yaw_rad`), active `policy`, `robot_mode`, `fallen`, `loop_hz`, and `physics_available`. On pure `virtual` target, returns `200` with `physics_available: false`.
 - `GET /api/simulator/camera?view=follow&width=320&height=240&format=png|json` (authenticated, `?token=` supported for `<img>`) — renders a headless MuJoCo PNG frame (`follow`, `front`, `side`, `top`, `head`). Returns `503 simulator_camera_unavailable` when no camera-capable simulator is active.
-- `POST /api/robot/walk` (scope: `perform`) — bounded, cancellable physics walk (`vx`, `vy` clamped to `±0.25 m/s`, `vyaw` clamped to `±1.0 rad/s`, `duration_s` `0.2..6.0 s`, 15% battery floor, fallen guard, `expected_epoch` & `409 busy` arbitration). Returns `odometry_before`, `odometry_after`, `delta_distance_m`, `delta_yaw_rad`, `cancelled`, and `physics_executed: true`. Returns `503 locomotion_unavailable` on `virtual` target.
+- `POST /api/robot/walk` (scope: `perform`) — bounded, cancellable physics walk (`vx`, `vy` clamped to `±0.25 m/s`, `vyaw` clamped to `±1.0 rad/s`, `duration_s` `0.2..6.0 s`, rejects boolean/non-finite values with `400`, 15% battery floor, fallen guard, `expected_epoch` & `409 busy` arbitration). Returns `odometry_before`, `odometry_after`, `delta_distance_m`, `delta_yaw_rad`, `cancelled`, and `physics_executed: true`. Returns `503 locomotion_unavailable` on `virtual` or `physical` stub targets.
 - `POST /api/robot/behavior` (scope: `perform`) — discrete physical skill (`sit`, `stand`, `getup`, `pickup`, `kick_left`, `kick_right`, `roulade`, `head`, `reset`, `quack`). `quack` is explicitly marked `physics_executed: false, evidence_class: "virtual"` because MuJoCo has no speaker. Returns `503 behavior_unavailable` on `virtual` target.
 
 ## Explorer (`pato.map.v1`, P6)

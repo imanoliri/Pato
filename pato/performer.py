@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from pathlib import Path
@@ -106,6 +107,13 @@ def validate_script(
         raw_steps = []
 
     cap_map = (capabilities or {}).get("capabilities", {}) if isinstance(capabilities, dict) else {}
+    if isinstance(capabilities, dict) and cap_map.get("timed_scripts", {}).get("supported") is False:
+        raise ScriptValidationError(
+            422,
+            "capability_unsupported",
+            "Script execution is unavailable on the active target.",
+            errors=["target does not support timed_scripts"],
+        )
     can_move = bool(cap_map.get("locomotion", {}).get("supported", False))
     can_visual = bool(cap_map.get("external_visuals", {}).get("supported", False))
 
@@ -210,6 +218,21 @@ def validate_script(
                 else:
                     unsupported_required.append(f"step[{idx}]: move requires capability 'locomotion'")
             norm["action"] = str(step.get("action") or "step")[:40]
+            for axis in ("vx", "vy", "vyaw"):
+                if axis in step and step[axis] is not None:
+                    raw_val = step[axis]
+                    if isinstance(raw_val, bool):
+                        errors.append(f"step[{idx}].{axis} must be a finite number")
+                        continue
+                    try:
+                        val_f = float(raw_val)
+                    except (TypeError, ValueError):
+                        errors.append(f"step[{idx}].{axis} must be a finite number")
+                        continue
+                    if not math.isfinite(val_f):
+                        errors.append(f"step[{idx}].{axis} must be a finite number")
+                        continue
+                    norm[axis] = val_f
 
         elif stype == "visual":
             media = str(step.get("media") or "").strip()
@@ -415,6 +438,8 @@ class PerformerEngine:
             steps = normalized["steps"]
             total = len(steps)
             skipped = 0
+            simulated_actions = 0
+            virtual_actions = 0
             warnings = list(normalized["warnings"])
             try:
                 for i, step in enumerate(steps):
@@ -494,7 +519,17 @@ class PerformerEngine:
                         )
                         continue
 
-                    self.adapter.execute_action(step)
+                    exec_step = dict(step)
+                    if step["type"] == "move":
+                        exec_step["_cancel_event"] = perf.cancel_event
+                    action_res = self.adapter.execute_action(exec_step)
+                    if not isinstance(action_res, dict):
+                        action_res = {"accepted": True, "mode": self.adapter.target_mode}
+                    ev_class = str(action_res.get("evidence_class") or self.adapter.target_mode)
+                    if ev_class == "simulated" and action_res.get("accepted", True):
+                        simulated_actions += 1
+                    else:
+                        virtual_actions += 1
                     self.arbitration.update_mission(
                         mid,
                         status="running",
@@ -502,8 +537,17 @@ class PerformerEngine:
                         step=f"{step['type']}:{i + 1}/{total}",
                         require_epoch=epoch,
                         event_type="mission.progress",
-                        event_payload={"step_index": i, "step_total": total, "action": step},
+                        event_payload={
+                            "step_index": i,
+                            "step_total": total,
+                            "action": step,
+                            "action_result": action_res,
+                        },
                     )
+                    if step["type"] == "move" and action_res.get("physics_executed"):
+                        if action_res.get("cancelled") or perf.cancel_event.is_set() or self.arbitration.stop_epoch != epoch:
+                            return
+                        continue
                     if not _sleep_responsive(step["duration_ms"]):
                         return
 
@@ -517,6 +561,8 @@ class PerformerEngine:
                         "script_id": normalized["script_id"],
                         "steps_executed": total - skipped,
                         "steps_skipped": skipped,
+                        "simulated_actions": simulated_actions,
+                        "virtual_actions": virtual_actions,
                         "warnings": warnings,
                     },
                     require_epoch=epoch,
